@@ -339,7 +339,7 @@ internal sealed class HyperCraftGame : GameWindow
     {
         base.OnResize(e);
         width=Math.Max(1,e.Width); height=Math.Max(1,e.Height);
-        if (IsLoaded) ResizeProjection();
+        if (shader != 0) ResizeProjection();
     }
 
     protected override void OnUnload()
