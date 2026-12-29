@@ -99,6 +99,8 @@ internal sealed class HyperCraftGame : Game
     private bool showHud = true;
     private bool screenshotTaken;
     private bool worldDirty = true;
+    private bool walkingMode;
+    private float verticalVelocity;
     private string statusMessage = string.Empty;
     private float statusMessageTimer;
     private KeyboardState previousKeyboard;
@@ -1153,6 +1155,16 @@ internal sealed class HyperCraftGame : Game
         if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.F2))
             lightingIndex = (lightingIndex + 1) % LightingProfiles.Length;
 
+        if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.F3))
+        {
+            walkingMode = !walkingMode;
+            verticalVelocity = 0f;
+            if (walkingMode)
+                camera.Y = WalkEyeHeight(camera.X, camera.Z);
+            statusMessage = walkingMode ? "WALK MODE" : "FLY BUILD MODE";
+            statusMessageTimer = 3f;
+        }
+
         if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.F5))
             SaveWorld();
 
@@ -1186,14 +1198,21 @@ internal sealed class HyperCraftGame : Game
         {
             Vector3 forward = Forward(yaw, 0f);
             Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.Up));
-            float speed = keyboard.IsKeyDown(Keys.LeftShift) ? 29f : 15f;
 
-            if (keyboard.IsKeyDown(Keys.W)) camera += forward * speed * dt;
-            if (keyboard.IsKeyDown(Keys.S)) camera -= forward * speed * dt;
-            if (keyboard.IsKeyDown(Keys.A)) camera -= right * speed * dt;
-            if (keyboard.IsKeyDown(Keys.D)) camera += right * speed * dt;
-            if (keyboard.IsKeyDown(Keys.Space)) camera.Y += speed * dt;
-            if (keyboard.IsKeyDown(Keys.LeftControl)) camera.Y -= speed * dt;
+            if (walkingMode)
+            {
+                UpdateWalking(keyboard, dt, forward, right);
+            }
+            else
+            {
+                float speed = keyboard.IsKeyDown(Keys.LeftShift) ? 29f : 15f;
+                if (keyboard.IsKeyDown(Keys.W)) camera += forward * speed * dt;
+                if (keyboard.IsKeyDown(Keys.S)) camera -= forward * speed * dt;
+                if (keyboard.IsKeyDown(Keys.A)) camera -= right * speed * dt;
+                if (keyboard.IsKeyDown(Keys.D)) camera += right * speed * dt;
+                if (keyboard.IsKeyDown(Keys.Space)) camera.Y += speed * dt;
+                if (keyboard.IsKeyDown(Keys.LeftControl)) camera.Y -= speed * dt;
+            }
 
             camera.X = Math.Clamp(camera.X, 1f, WorldSize - 1f);
             camera.Y = Math.Clamp(camera.Y, 2f, WorldHeight - 1f);
@@ -1213,6 +1232,93 @@ internal sealed class HyperCraftGame : Game
         previousKeyboard = keyboard;
         previousMouse = mouse;
         base.Update(gameTime);
+    }
+
+    private void UpdateWalking(KeyboardState keyboard, float dt, Vector3 forward, Vector3 right)
+    {
+        Vector3 move = Vector3.Zero;
+        if (keyboard.IsKeyDown(Keys.W)) move += forward;
+        if (keyboard.IsKeyDown(Keys.S)) move -= forward;
+        if (keyboard.IsKeyDown(Keys.D)) move += right;
+        if (keyboard.IsKeyDown(Keys.A)) move -= right;
+
+        if (move.LengthSquared() > .0001f)
+        {
+            move.Normalize();
+            float speed = keyboard.IsKeyDown(Keys.LeftShift) ? 8.5f : 5.2f;
+
+            Vector3 candidateX = camera + new Vector3(move.X, 0f, 0f) * speed * dt;
+            if (!IntersectsPlayer(candidateX))
+                camera.X = candidateX.X;
+
+            Vector3 candidateZ = camera + new Vector3(0f, 0f, move.Z) * speed * dt;
+            if (!IntersectsPlayer(candidateZ))
+                camera.Z = candidateZ.Z;
+        }
+
+        float groundEye = WalkEyeHeight(camera.X, camera.Z);
+        bool grounded = camera.Y <= groundEye + .025f;
+        if (grounded)
+        {
+            camera.Y = groundEye;
+            verticalVelocity = 0f;
+            if (Pressed(keyboard, previousKeyboard, Keys.Space))
+                verticalVelocity = 8.4f;
+        }
+        else
+        {
+            verticalVelocity -= 23f * dt;
+            camera.Y += verticalVelocity * dt;
+            if (camera.Y < groundEye)
+            {
+                camera.Y = groundEye;
+                verticalVelocity = 0f;
+            }
+        }
+    }
+
+    private float WalkEyeHeight(float x, float z)
+    {
+        int bx = Math.Clamp((int)MathF.Floor(x), 0, WorldSize - 1);
+        int bz = Math.Clamp((int)MathF.Floor(z), 0, WorldSize - 1);
+        int surface = Math.Clamp(heights[bx, bz], 1, WorldHeight - 2);
+
+        // Step onto built surfaces while ignoring foliage and trunks above the ground.
+        for (int y = surface + 1; y < WorldHeight - 1; y++)
+        {
+            byte type = blocks[bx, y, bz];
+            if (type == 0 || type == 4 || type is 6 or 7 or 10 or 11 or 12 or 20)
+                continue;
+            surface = y;
+        }
+
+        if (blocks[bx, WaterLevel, bz] == 4 && surface < WaterLevel)
+            surface = WaterLevel;
+
+        return surface + 1.68f;
+    }
+
+    private bool IntersectsPlayer(Vector3 eye)
+    {
+        float feet = eye.Y - 1.62f;
+        float head = eye.Y - .18f;
+        int minY = (int)MathF.Floor(feet + .05f);
+        int maxY = (int)MathF.Floor(head);
+        int[] sampleX = [(int)MathF.Floor(eye.X - .24f), (int)MathF.Floor(eye.X + .24f)];
+        int[] sampleZ = [(int)MathF.Floor(eye.Z - .24f), (int)MathF.Floor(eye.Z + .24f)];
+
+        foreach (int x in sampleX)
+        foreach (int z in sampleZ)
+        for (int y = minY; y <= maxY; y++)
+        {
+            if (!Inside(x, y, z))
+                continue;
+            byte type = blocks[x, y, z];
+            if (type != 0 && type != 4 && type != 10 && type != 11 && type != 20)
+                return true;
+        }
+
+        return false;
     }
 
     private static bool Pressed(KeyboardState current, KeyboardState previous, Keys key) =>
@@ -1768,9 +1874,9 @@ internal sealed class HyperCraftGame : Game
         DrawText("HYPERCRAFT", 32, 25, 3, new Color(245, 250, 255));
         DrawText("WORLD 01  /  " + Lighting.Name, 32, 53, 2, new Color(155, 204, 225));
 
-        DrawRect(18, 98, 390, 54, new Color(9, 18, 29, 150));
+        DrawRect(18, 98, 430, 54, new Color(9, 18, 29, 150));
         DrawText("WASD MOVE  MOUSE LOOK  SHIFT RUN", 28, 106, 2, new Color(231, 242, 249));
-        DrawText("SPACE UP  CTRL DOWN  F2 TIME  F1 HUD", 28, 130, 2, new Color(190, 211, 227));
+        DrawText("F3 WALK/FLY  F2 TIME  F5 SAVE  F9 LOAD", 28, 130, 2, new Color(190, 211, 227));
 
         int slotSize = 46;
         int gap = 5;
