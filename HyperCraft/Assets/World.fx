@@ -19,8 +19,8 @@ texture ShadowMap;
 sampler ShadowSampler = sampler_state
 {
     Texture = <ShadowMap>;
-    MinFilter = Point;
-    MagFilter = Point;
+    MinFilter = Linear;
+    MagFilter = Linear;
     MipFilter = Point;
     AddressU = Clamp;
     AddressV = Clamp;
@@ -125,15 +125,15 @@ float4 PSMain(PSInput input) : COLOR0
             lightCoord.z > 0.0 && lightCoord.z < 1.0)
         {
             float visibility = 0.0;
-            float bias = 0.0018;
-            float2 texel = float2(1.0 / 1024.0, 1.0 / 1024.0);
+            float bias = 0.0042 + (1.0 - nDotL) * 0.0022;
+            float2 texel = float2(1.0 / 2048.0, 1.0 / 2048.0);
             for (int sy = -1; sy <= 1; sy++)
             for (int sx = -1; sx <= 1; sx++)
             {
                 float storedDepth = tex2D(ShadowSampler, shadowUv + float2(sx, sy) * texel).r;
                 visibility += (lightCoord.z - bias <= storedDepth) ? 1.0 : 0.0;
             }
-            shadow = lerp(0.43, 1.0, visibility / 9.0);
+            shadow = lerp(0.64, 1.0, visibility / 9.0);
         }
     }
 
