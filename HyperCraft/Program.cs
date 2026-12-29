@@ -328,19 +328,60 @@ internal sealed class HyperCraftGame : Game
             (byte)Math.Clamp((int)(color.B * amount), 0, 255),
             color.A);
 
-    private static void AddFace(
+    private void AddFace(
         List<TerrainVertex> output, FaceDefinition face, int x, int y, int z, Color color, float cornerShade)
     {
         for (int i = 0; i < TriangleOrder.Length; i++)
         {
             Vector3 c = face.Corners[TriangleOrder[i]];
-            float shade = cornerShade * (i % 3 == 1 ? .985f : 1f);
+            float ao = AmbientOcclusion(face, x, y, z, c);
+            float shade = cornerShade * ao;
             output.Add(new TerrainVertex(
                 new Vector3(x + c.X, y + c.Y, z + c.Z),
                 Tint(color, shade),
                 face.Normal));
         }
     }
+
+    private float AmbientOcclusion(FaceDefinition face, int x, int y, int z, Vector3 corner)
+    {
+        int sx = corner.X < .5f ? -1 : 1;
+        int sy = corner.Y < .5f ? -1 : 1;
+        int sz = corner.Z < .5f ? -1 : 1;
+
+        int ox = x + face.Dx;
+        int oy = y + face.Dy;
+        int oz = z + face.Dz;
+
+        int ax, ay, az, bx, by, bz;
+        if (face.Dx != 0)
+        {
+            ax = 0; ay = sy; az = 0;
+            bx = 0; by = 0; bz = sz;
+        }
+        else if (face.Dy != 0)
+        {
+            ax = sx; ay = 0; az = 0;
+            bx = 0; by = 0; bz = sz;
+        }
+        else
+        {
+            ax = sx; ay = 0; az = 0;
+            bx = 0; by = sy; bz = 0;
+        }
+
+        bool sideA = IsSolid(ox + ax, oy + ay, oz + az);
+        bool sideB = IsSolid(ox + bx, oy + by, oz + bz);
+        bool cornerSolid = IsSolid(ox + ax + bx, oy + ay + by, oz + az + bz);
+        int occlusion = sideA && sideB
+            ? 3
+            : (sideA ? 1 : 0) + (sideB ? 1 : 0) + (cornerSolid ? 1 : 0);
+
+        return 1f - occlusion * .105f;
+    }
+
+    private bool IsSolid(int x, int y, int z) =>
+        Inside(x, y, z) && blocks[x, y, z] != 0 && blocks[x, y, z] != 4;
 
     private void UploadMesh(ref VertexBuffer? buffer, List<TerrainVertex> data, out int primitiveCount)
     {
@@ -487,13 +528,14 @@ internal sealed class HyperCraftGame : Game
     protected override void Draw(GameTime gameTime)
     {
         GraphicsDevice.Clear(new Color(80, 148, 211));
+        int width = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferWidth);
+        int height = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferHeight);
+        DrawSky(width, height);
         GraphicsDevice.DepthStencilState = DepthStencilState.Default;
         GraphicsDevice.RasterizerState = RasterizerState.CullNone;
         GraphicsDevice.BlendState = BlendState.Opaque;
 
         Matrix view = Matrix.CreateLookAt(camera, camera + Forward(yaw, pitch), Vector3.Up);
-        int width = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferWidth);
-        int height = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferHeight);
         Matrix projection = Matrix.CreatePerspectiveFieldOfView(
             MathHelper.ToRadians(70f), width / (float)height, .1f, 360f);
         Matrix world = Matrix.Identity;
@@ -548,6 +590,51 @@ internal sealed class HyperCraftGame : Game
         {
             pass.Apply();
             GraphicsDevice.DrawPrimitives(PrimitiveType.TriangleList, 0, primitiveCount);
+        }
+    }
+
+    private void DrawSky(int width, int height)
+    {
+        if (spriteBatch == null || pixel == null)
+            return;
+
+        spriteBatch.Begin(
+            SpriteSortMode.Deferred,
+            BlendState.Opaque,
+            SamplerState.PointClamp,
+            DepthStencilState.None,
+            RasterizerState.CullNone);
+
+        Color top = new(36, 75, 122);
+        Color horizon = new(135, 190, 219);
+        const int bands = 56;
+        for (int i = 0; i < bands; i++)
+        {
+            float t = i / (float)(bands - 1);
+            float curved = t * t * (3f - 2f * t);
+            Color band = new(
+                (byte)MathHelper.Lerp(top.R, horizon.R, curved),
+                (byte)MathHelper.Lerp(top.G, horizon.G, curved),
+                (byte)MathHelper.Lerp(top.B, horizon.B, curved));
+            int y0 = i * height / bands;
+            int y1 = (i + 1) * height / bands + 1;
+            DrawRect(0, y0, width, y1 - y0, band);
+        }
+
+        int sunX = (int)(width * .77f);
+        int sunY = (int)(height * .19f);
+        DrawSunHalo(sunX, sunY, 46, new Color(255, 225, 174, 20));
+        DrawSunHalo(sunX, sunY, 34, new Color(255, 231, 190, 34));
+        DrawSunHalo(sunX, sunY, 21, new Color(255, 235, 202, 245));
+        spriteBatch.End();
+    }
+
+    private void DrawSunHalo(int centerX, int centerY, int radius, Color color)
+    {
+        for (int y = -radius; y <= radius; y++)
+        {
+            int halfWidth = (int)MathF.Sqrt(Math.Max(0, radius * radius - y * y));
+            DrawRect(centerX - halfWidth, centerY + y, halfWidth * 2 + 1, 1, color);
         }
     }
 
@@ -682,7 +769,7 @@ internal sealed class HyperCraftGame : Game
 
             WriteSmokeLog("renderer: MonoGame WindowsDX / Direct3D 11");
             WriteSmokeLog("adapter: " + GraphicsDevice.Adapter.Description);
-            WriteSmokeLog("shader: HLSL .fx compiled by MGFXC OpenGL profile");
+            WriteSmokeLog("shader: HLSL .fx compiled by MGFXC DirectX_11 profile");
             WriteSmokeLog("graphics_profile: " + GraphicsDevice.GraphicsProfile);
             WriteSmokeLog("terrain_primitives: " + terrainPrimitiveCount);
             WriteSmokeLog("water_primitives: " + waterPrimitiveCount);
