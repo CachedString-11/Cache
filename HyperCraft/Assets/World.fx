@@ -71,7 +71,7 @@ float4 PSMain(PSInput input) : COLOR0
     float hemisphere = saturate(normal.y * 0.5 + 0.5);
     float3 ambient = lerp(float3(0.16, 0.19, 0.23),
                           float3(0.40, 0.48, 0.54), hemisphere);
-    float3 direct = float3(1.0, 0.91, 0.76) * (nDotL * 1.18);
+    float3 direct = float3(1.0, 0.94, 0.82) * (nDotL * 1.02);
     float3 albedo = pow(max(input.Color.rgb, 0.001), 2.2);
     float3 lit = albedo * (ambient + direct);
 
@@ -99,7 +99,9 @@ float4 PSMain(PSInput input) : COLOR0
     }
 
     lit = lerp(lit, fogColorLinear, fog * 0.78);
-    float3 mapped = ToneMap(lit * 1.12);
+    float luminance = dot(lit, float3(0.2126, 0.7152, 0.0722));
+    lit = lerp(luminance.xxx, lit, 0.88);
+    float3 mapped = ToneMap(lit * 1.06);
     float3 gammaCorrected = pow(max(mapped, 0.001), 1.0 / 2.2);
     return float4(gammaCorrected, alpha);
 }
