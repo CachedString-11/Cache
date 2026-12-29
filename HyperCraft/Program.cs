@@ -269,7 +269,7 @@ internal sealed class HyperCraftGame : Game
     private static float StreamCenterX(int z, int lakeX, int lakeZ)
     {
         float distance = z - lakeZ;
-        return lakeX - 4f + MathF.Sin(distance * .055f) * 8f + distance * .07f;
+        return lakeX - 5f + MathF.Sin(distance * .068f) * 10f - distance * .018f;
     }
 
     private void BuildWorld()
@@ -315,7 +315,7 @@ internal sealed class HyperCraftGame : Game
             // A shallow meandering stream drains the lake into the foreground valley.
             if (streamDistance < 4.2f && z < WorldSize - 2)
             {
-                float channelBed = 10.0f + streamDistance * 1.35f;
+                float channelBed = 11.0f + streamDistance * .85f;
                 h = Math.Min(h, (int)MathF.Round(channelBed));
             }
 
@@ -323,7 +323,7 @@ internal sealed class HyperCraftGame : Game
             heights[x, z] = h;
 
             bool beach = lakeDistance >= lakeRadius * .66f && lakeDistance <= lakeRadius + 2.5f;
-            bool streamSand = streamDistance >= 2.3f && streamDistance < 5.5f;
+            bool streamSand = streamDistance >= 3.5f && streamDistance < 6.5f;
             byte surfaceType = h >= 34 ? (byte)9 : h >= 28 ? (byte)3 : (beach || streamSand) ? (byte)5 : (byte)1;
             for (int y = 0; y <= h; y++)
             {
@@ -338,7 +338,7 @@ internal sealed class HyperCraftGame : Game
             }
 
             bool lakeWater = lakeDistance < lakeRadius * .76f;
-            bool streamWater = streamDistance < 2.3f && z < WorldSize - 2;
+            bool streamWater = streamDistance < 3.5f && z < WorldSize - 2;
             if ((lakeWater || streamWater) && h < WaterLevel - 1)
                 blocks[x, WaterLevel, z] = 4;
         }
@@ -370,13 +370,23 @@ internal sealed class HyperCraftGame : Game
             if (Hash01(x + 91, z + 17) < .63f || heights[x, z] < 17)
                 continue;
 
-            int y = heights[x, z] + 1;
+            int centerHeight = heights[x, z];
             for (int dx = -1; dx <= 1; dx++)
             for (int dz = -1; dz <= 1; dz++)
             {
-                if (dx * dx + dz * dz > 2 || blocks[x + dx, y, z + dz] != 0)
+                if (dx * dx + dz * dz > 2)
                     continue;
-                blocks[x + dx, y, z + dz] = 8;
+
+                int px = x + dx;
+                int pz = z + dz;
+                int surfaceY = heights[px, pz];
+                if (Math.Abs(surfaceY - centerHeight) > 2 || surfaceY < 3)
+                    continue;
+
+                // Replace the actual terrain surface so the outcrop is embedded, not floating.
+                blocks[px, surfaceY, pz] = 8;
+                if (dx == 0 && dz == 0)
+                    blocks[px, surfaceY - 1, pz] = 8;
             }
         }
     }
