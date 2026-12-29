@@ -1846,10 +1846,13 @@ internal sealed class HyperCraftGame : Game
             else if (scene.Name == "day")
                 DrawSunDisk(orbX, orbY, 17, new Color(255, 251, 232), new Color(255, 211, 151));
             else
-                DrawSunHalo(orbX, orbY, 13, new Color(232, 240, 255, 255));
+                DrawMoonDisk(orbX, orbY);
 
             if (scene.Name == "night")
-                DrawSunHalo(orbX - 4, orbY - 3, 10, new Color(213, 227, 255, 255));
+            {
+                // Craters are baked into DrawMoonDisk; the overlay keeps the moon clean.
+                DrawSunHalo(orbX + 4, orbY - 3, 1, new Color(129, 148, 190, 26));
+            }
         }
         spriteBatch.End();
     }
@@ -1878,6 +1881,15 @@ internal sealed class HyperCraftGame : Game
                 stripe = LerpColor(stripe, new Color(255, 179, 111), .20f);
             DrawRect(centerX - halfWidth, centerY + y, halfWidth * 2 + 1, 1, stripe);
         }
+    }
+
+    private void DrawMoonDisk(int centerX, int centerY)
+    {
+        DrawSunHalo(centerX, centerY, 13, new Color(232, 240, 255, 255));
+        // Low-contrast craters are intentionally tiny, only visible on close inspection.
+        DrawSunHalo(centerX + 4, centerY - 3, 3, new Color(129, 148, 190, 48));
+        DrawSunHalo(centerX - 4, centerY + 3, 2, new Color(129, 148, 190, 38));
+        DrawSunHalo(centerX + 1, centerY + 6, 1, new Color(129, 148, 190, 52));
     }
 
     private void DrawGlowEllipse(int centerX, int centerY, int radiusX, int radiusY, Color color)
