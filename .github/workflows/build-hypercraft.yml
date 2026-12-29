@@ -1,0 +1,38 @@
+name: Build HyperCraft for Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "HyperCraft/**"
+      - ".github/workflows/build-hypercraft.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore HyperCraft/HyperCraft.csproj
+
+      - name: Publish single-file Windows executable
+        run: dotnet publish HyperCraft/HyperCraft.csproj -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true
+
+      - name: Upload HyperCraft.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperCraft-Windows-11-x64
+          path: HyperCraft/bin/Release/net8.0-windows/win-x64/publish/HyperCraft.exe
+          if-no-files-found: error
+          retention-days: 30
