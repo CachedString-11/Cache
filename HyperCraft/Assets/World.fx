@@ -114,6 +114,7 @@ float4 PSMain(PSInput input) : COLOR0
                           float3(0.40, 0.48, 0.54), hemisphere) * AmbientTint;
     float3 direct = SunColor * (nDotL * SunIntensity * 1.02);
     float4 materialSample = tex2D(BlockAtlasSampler, input.TexCoord);
+    float materialTile = floor(input.TexCoord.x * 21.0);
     if ((input.TexCoord.x > (10.0 / 21.0) && input.TexCoord.x < (12.0 / 21.0)) || input.TexCoord.x > (20.0 / 21.0))
         clip(materialSample.a - 0.42);
     float3 albedo = pow(max(materialSample.rgb * input.Color.rgb, 0.001), 2.2);
@@ -158,7 +159,6 @@ float4 PSMain(PSInput input) : COLOR0
 
     // Material-aware highlights: polished stone and snow catch the sun;
     // foliage and soil stay broad and matte.
-    float materialTile = floor(input.TexCoord.x * 21.0);
     float3 halfVector = normalize(lightDirection + viewDirection);
     bool crispMaterial = materialTile == 3.0 || materialTile == 7.0 || materialTile == 8.0;
     float specularPower = crispMaterial ? 52.0 : 18.0;
