@@ -107,7 +107,7 @@ float4 PSMain(PSInput input) : COLOR0
                           float3(0.40, 0.48, 0.54), hemisphere);
     float3 direct = float3(1.0, 0.94, 0.82) * (nDotL * 1.02);
     float4 materialSample = tex2D(BlockAtlasSampler, input.TexCoord);
-    if (input.TexCoord.x > (10.0 / 12.0))
+    if (input.TexCoord.x > (10.0 / 14.0) && input.TexCoord.x < (12.0 / 14.0))
         clip(materialSample.a - 0.42);
     float3 albedo = pow(max(materialSample.rgb * input.Color.rgb, 0.001), 2.2);
     float fineGrain = Hash31(floor(input.WorldPosition * 2.8));
@@ -196,7 +196,7 @@ ShadowPSInput ShadowVS(VSInput input)
 float4 ShadowPS(ShadowPSInput input) : COLOR0
 {
     float4 material = tex2D(BlockAtlasSampler, input.TexCoord);
-    if (input.TexCoord.x > (10.0 / 12.0))
+    if (input.TexCoord.x > (10.0 / 14.0) && input.TexCoord.x < (12.0 / 14.0))
         clip(material.a - 0.42);
     return saturate(input.Depth).xxxx;
 }
