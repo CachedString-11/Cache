@@ -268,30 +268,37 @@ internal sealed class HyperCraftGame : Game
 
     private void BuildWorld()
     {
-        const int lakeX = 105;
-        const int lakeZ = 67;
-        const float lakeRadius = 20f;
+        const int lakeX = 88;
+        const int lakeZ = 72;
+        const float lakeRadius = 27f;
 
         for (int x = 0; x < WorldSize; x++)
         for (int z = 0; z < WorldSize; z++)
         {
             float broad = FractalNoise(x / 68f, z / 68f, 4);
             float detail = FractalNoise(x / 23f + 31f, z / 23f - 13f, 3);
-            float fine = ValueNoise(x / 8.5f, z / 8.5f);
+            float fine = ValueNoise(x / 6.2f, z / 6.2f);
+            float micro = ValueNoise(x / 2.7f + 12f, z / 2.7f - 27f);
             float ridgeNoise = FractalNoise(x / 42f + 23f, z / 42f - 17f, 3);
             float ridge = 1f - MathF.Abs(ridgeNoise);
-            float peakA = MathF.Max(0f, 1f - Vector2.Distance(new Vector2(x, z), new Vector2(42, 45)) / 34f);
-            float peakB = MathF.Max(0f, 1f - Vector2.Distance(new Vector2(x, z), new Vector2(140, 48)) / 31f);
-            float peakC = MathF.Max(0f, 1f - Vector2.Distance(new Vector2(x, z), new Vector2(83, 24)) / 22f);
-            float mountainLift = peakA * 25f + peakB * 23f + peakC * 15f;
-            int h = (int)MathF.Round(15f + broad * 10f + detail * 5.2f + (fine - .5f) * 2.4f
-                                     + Math.Max(0f, ridge - .55f) * 8f + mountainLift);
+            float warpX = FractalNoise(x / 19f + 17f, z / 19f - 8f, 2) * 4.8f;
+            float warpZ = FractalNoise(x / 21f - 12f, z / 21f + 31f, 2) * 4.8f;
+            float peakA = MathF.Max(0f, 1f - Vector2.Distance(new Vector2(x + warpX, z + warpZ), new Vector2(42, 45)) / 36f);
+            float peakB = MathF.Max(0f, 1f - Vector2.Distance(new Vector2(x + warpX, z + warpZ), new Vector2(140, 48)) / 34f);
+            float peakC = MathF.Max(0f, 1f - Vector2.Distance(new Vector2(x + warpX, z + warpZ), new Vector2(83, 24)) / 24f);
+            float ruggedA = FractalNoise(x / 7.4f + 5f, z / 7.4f - 11f, 3);
+            float ruggedB = FractalNoise(x / 3.2f - 17f, z / 3.2f + 4f, 2);
+            float mountainLift = peakA * (18f + 8f * ruggedA + 3f * ruggedB)
+                               + peakB * (17f + 9f * ruggedA - 2f * ruggedB)
+                               + peakC * (12f + 6f * ruggedA + 2f * ruggedB);
+            int h = (int)MathF.Round(15f + broad * 10f + detail * 5.2f + (fine - .5f) * 3.8f
+                                     + (micro - .5f) * 1.8f + Math.Max(0f, ridge - .55f) * 8f + mountainLift);
 
             float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
             if (lakeDistance < lakeRadius)
             {
                 float normalizedDistance = lakeDistance / lakeRadius;
-                float bowl = 7.0f + normalizedDistance * normalizedDistance * 13.0f;
+                float bowl = 7.0f + MathF.Pow(normalizedDistance, 1.75f) * 14.5f;
                 h = Math.Min(h, (int)bowl);
             }
 
@@ -312,7 +319,7 @@ internal sealed class HyperCraftGame : Game
                     blocks[x, y, z] = 3;
             }
 
-            if (lakeDistance < lakeRadius - .5f && h < WaterLevel - 1)
+            if (lakeDistance < lakeRadius * .76f && h < WaterLevel - 1)
                 blocks[x, WaterLevel, z] = 4;
         }
 
@@ -949,36 +956,52 @@ internal sealed class HyperCraftGame : Game
         const int height = 384;
         Color[] pixels = new Color[width * height];
 
+        // Rounded, overlapping cumulus puffs. Each tuple is centre X/Y and radius X/Y.
+        (float X, float Y, float RX, float RY)[] puffs =
+        [
+            (42, 190, 48, 34), (88, 165, 58, 52), (141, 183, 62, 42), (194, 201, 50, 28),
+            (298, 205, 42, 26), (342, 174, 57, 48), (394, 187, 65, 42), (446, 208, 46, 25),
+            (582, 188, 47, 30), (629, 159, 59, 49), (686, 177, 66, 41), (744, 203, 50, 27),
+            (850, 198, 42, 27), (895, 167, 60, 48), (949, 183, 63, 39), (1000, 205, 44, 26)
+        ];
+
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
         {
-            float fx = x / (float)width;
-            float fy = y / (float)height;
+            float density = 0f;
+            float underside = 0f;
 
-            float warpA = ValueNoise(x / 142f + 2.7f, y / 43f + 9.1f);
-            float warpB = ValueNoise(x / 96f - 13.2f, y / 31f + 4.4f);
-            float broad = ValueNoise(x / 126f + warpA * 1.35f, y / 44f + warpB * 1.15f);
-            float medium = ValueNoise(x / 58f + warpB * 1.7f, y / 22f + warpA * 1.25f);
-            float detail = ValueNoise(x / 27f + warpA * 2.1f, y / 11f + warpB * 1.6f);
-            float shape = broad * .49f + medium * .33f + detail * .18f;
+            foreach (var puff in puffs)
+            {
+                float dx = (x - puff.X) / puff.RX;
+                float dy = (y - puff.Y) / puff.RY;
+                float distance = dx * dx + dy * dy;
 
-            float cloudBody = SmoothStep(.545f, .735f, shape);
-            float topFade = SmoothStep(.005f, .13f, fy);
-            float bottomFade = 1f - SmoothStep(.70f, .99f, fy);
-            float edgeFade = SmoothStep(.005f, .07f, fx) * (1f - SmoothStep(.93f, .995f, fx));
-            float alpha = cloudBody * topFade * bottomFade * edgeFade * .28f;
+                // Small edge turbulence keeps the silhouettes from looking like perfect circles.
+                float turbulence = (ValueNoise(x / 21f + puff.X, y / 12f + puff.Y) - .5f) * .16f;
+                float puffDensity = 1f - distance + turbulence;
+                density = MathF.Max(density, puffDensity);
 
-            if (alpha < .006f)
+                if (dy > .15f)
+                    underside = MathF.Max(underside, (dy - .15f) * MathF.Max(0f, puffDensity));
+            }
+
+            float alpha = SmoothStep(-.03f, .28f, density) * .27f;
+            float topLight = 1f - SmoothStep(-.1f, .9f, underside) * .10f;
+            float edge = SmoothStep(0f, .055f, x / (float)width)
+                       * (1f - SmoothStep(.945f, 1f, x / (float)width));
+            alpha *= edge;
+
+            if (alpha < .008f)
             {
                 pixels[y * width + x] = Color.Transparent;
                 continue;
             }
 
-            float light = MathHelper.Clamp(.82f + shape * .20f - fy * .10f, .78f, 1f);
             pixels[y * width + x] = new Color(
-                (byte)(241f * light),
-                (byte)(247f * light),
-                (byte)(253f * light),
+                (byte)(245f * topLight),
+                (byte)(249f * topLight),
+                (byte)(253f * topLight),
                 (byte)(alpha * 255f));
         }
 
