@@ -1038,7 +1038,7 @@ internal sealed class HyperCraftGame : Game
                 (.035f + localUv.X * .93f) / AtlasColumns,
                 .035f + localUv.Y * .93f);
 
-            Color detail = new((byte)(shore * 255f), 255, 255, 218);
+            Color detail = new((byte)(shore * 255f), (byte)255, (byte)255, (byte)218);
             output.Add(new TerrainVertex(
                 new Vector3(x + corner.X, y + corner.Y, z + corner.Z),
                 detail,
