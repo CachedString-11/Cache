@@ -291,8 +291,8 @@ internal sealed class HyperCraftGame : Game
         {
             float broad = FractalNoise(x / 68f, z / 68f, 4);
             float detail = FractalNoise(x / 23f + 31f, z / 23f - 13f, 3);
-            float fine = ValueNoise(x / 6.2f, z / 6.2f);
-            float micro = ValueNoise(x / 2.7f + 12f, z / 2.7f - 27f);
+            float fine = ValueNoise(x / 5.0f, z / 5.0f);
+            float micro = ValueNoise(x / 2.1f + 12f, z / 2.1f - 27f);
             float ridgeNoise = FractalNoise(x / 42f + 23f, z / 42f - 17f, 3);
             float ridge = 1f - MathF.Abs(ridgeNoise);
             float warpX = FractalNoise(x / 19f + 17f, z / 19f - 8f, 2) * 4.8f;
@@ -305,8 +305,8 @@ internal sealed class HyperCraftGame : Game
             float mountainLift = peakA * (18f + 8f * ruggedA + 3f * ruggedB)
                                + peakB * (17f + 9f * ruggedA - 2f * ruggedB)
                                + peakC * (12f + 6f * ruggedA + 2f * ruggedB);
-            int h = (int)MathF.Round(15f + broad * 10f + detail * 5.2f + (fine - .5f) * 3.8f
-                                     + (micro - .5f) * 1.8f + Math.Max(0f, ridge - .55f) * 8f + mountainLift);
+            int h = (int)MathF.Round(15f + broad * 10f + detail * 5.2f + (fine - .5f) * 5.0f
+                                     + (micro - .5f) * 2.8f + Math.Max(0f, ridge - .55f) * 8f + mountainLift);
 
             float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
             float streamDistance = z > lakeZ
@@ -354,29 +354,29 @@ internal sealed class HyperCraftGame : Game
         }
 
         // Thick, irregular voxel canopies replace the floating cube-like trees.
-        for (int cellX = 8; cellX < WorldSize - 8; cellX += 13)
-        for (int cellZ = 8; cellZ < WorldSize - 8; cellZ += 13)
+        for (int cellX = 7; cellX < WorldSize - 7; cellX += 10)
+        for (int cellZ = 7; cellZ < WorldSize - 7; cellZ += 10)
         {
-            int x = Math.Clamp(cellX + (int)(Hash01(cellX * 19 + 7, cellZ * 13 + 5) * 7f) - 3, 4, WorldSize - 5);
-            int z = Math.Clamp(cellZ + (int)(Hash01(cellX * 23 + 17, cellZ * 11 + 3) * 7f) - 3, 4, WorldSize - 5);
+            int x = Math.Clamp(cellX + (int)(Hash01(cellX * 19 + 7, cellZ * 13 + 5) * 9f) - 4, 4, WorldSize - 5);
+            int z = Math.Clamp(cellZ + (int)(Hash01(cellX * 23 + 17, cellZ * 11 + 3) * 9f) - 4, 4, WorldSize - 5);
             float roll = Hash01(x * 11 + 3, z * 7 + 19);
             float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
             float forestNoise = ValueNoise(x / 22f + 9f, z / 22f - 17f);
-            bool streamBank = z > lakeZ && z < WorldSize - 5 && MathF.Abs(x - StreamCenterX(z, lakeX, lakeZ)) < 5f;
+            bool streamBank = z > lakeZ && z < WorldSize - 5 && MathF.Abs(x - StreamCenterX(z, lakeX, lakeZ)) < 8f;
             bool spawnClearing = x >= 60 && x <= 100 && z >= 104 && z <= WorldSize - 4;
-            if (roll < .67f + forestNoise * .12f || lakeDistance < lakeRadius + 4f ||
+            if (roll < .67f - forestNoise * .18f || lakeDistance < lakeRadius + 4f ||
                 heights[x, z] < 11 || heights[x, z] > 26 || spawnClearing || streamBank)
                 continue;
 
             int treeHeight = 6 + (int)(Hash01(x, z) * 4);
             float species = Hash01(x * 29 + 3, z * 31 + 7);
-            if (species < .24f)
+            if (species < .36f)
             {
-                AddSpruce(x, heights[x, z] + 1, z, treeHeight + 1);
+                AddSpruce(x, heights[x, z] + 1, z, treeHeight + 2);
             }
             else
             {
-                byte trunk = species < .42f ? (byte)11 : (byte)6;
+                byte trunk = species < .56f ? (byte)11 : (byte)6;
                 AddTree(x, heights[x, z] + 1, z,
                     treeHeight,
                     2 + (int)(Hash01(x * 3 + 17, z * 5 + 29) * 2),
@@ -1056,10 +1056,11 @@ internal sealed class HyperCraftGame : Game
         // Rounded, overlapping cumulus puffs. Each tuple is centre X/Y and radius X/Y.
         (float X, float Y, float RX, float RY)[] puffs =
         [
-            (42, 190, 48, 34), (88, 165, 58, 52), (141, 183, 62, 42), (194, 201, 50, 28),
-            (298, 205, 42, 26), (342, 174, 57, 48), (394, 187, 65, 42), (446, 208, 46, 25),
-            (582, 188, 47, 30), (629, 159, 59, 49), (686, 177, 66, 41), (744, 203, 50, 27),
-            (850, 198, 42, 27), (895, 167, 60, 48), (949, 183, 63, 39), (1000, 205, 44, 26)
+            (58, 174, 35, 30), (98, 151, 43, 43), (140, 177, 39, 30),
+            (258, 195, 30, 24), (294, 168, 40, 37), (336, 190, 34, 26),
+            (462, 160, 40, 34), (505, 137, 46, 43), (550, 168, 38, 31),
+            (682, 190, 31, 25), (721, 158, 43, 39), (766, 181, 37, 28),
+            (885, 172, 39, 33), (929, 143, 47, 41), (978, 178, 39, 29)
         ];
 
         for (int y = 0; y < height; y++)
@@ -1083,7 +1084,7 @@ internal sealed class HyperCraftGame : Game
                     underside = MathF.Max(underside, (dy - .15f) * MathF.Max(0f, puffDensity));
             }
 
-            float alpha = SmoothStep(-.03f, .28f, density) * .27f;
+            float alpha = SmoothStep(-.03f, .30f, density) * .23f;
             float topLight = 1f - SmoothStep(-.1f, .9f, underside) * .10f;
             float edge = SmoothStep(0f, .055f, x / (float)width)
                        * (1f - SmoothStep(.945f, 1f, x / (float)width));
