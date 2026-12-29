@@ -509,7 +509,7 @@ internal sealed class HyperCraftGame : Game
         const int spawnZ = 145;
         camera = new Vector3(spawnX + .5f, heights[spawnX, spawnZ] + 8.5f, spawnZ + .5f);
         yaw = -90f;
-        pitch = -19f;
+        pitch = -15f;
     }
 
     private void AddCabin()
@@ -1228,7 +1228,7 @@ internal sealed class HyperCraftGame : Game
         {
             camera = new Vector3(WorldSize * .5f, 38f, WorldSize - 13f);
             yaw = -90f;
-            pitch = -21f;
+            pitch = -16f;
         }
 
         if (!SmokeTest && IsActive && mouseCaptured)
@@ -1721,7 +1721,8 @@ internal sealed class HyperCraftGame : Game
             Color band = t < .58f
                 ? LerpColor(scene.SkyTop, scene.SkyMid, blend)
                 : LerpColor(scene.SkyMid, scene.SkyHorizon, blend);
-            int skyHeight = (int)(height * .42f);
+            float skyCoverage = scene.Name == "sunset" || scene.Name == "sunrise" ? .26f : .42f;
+            int skyHeight = (int)(height * skyCoverage);
             int y0 = i * skyHeight / bands;
             int y1 = (i + 1) * skyHeight / bands + 1;
             DrawRect(0, y0, width, y1 - y0, band);
@@ -1763,18 +1764,18 @@ internal sealed class HyperCraftGame : Game
         int orbY = (int)(height * scene.OrbY);
         if (scene.Name == "sunset")
         {
-            DrawGlowEllipse(orbX, orbY + 68, 390, 170, new Color(255, 65, 48, 18));
-            DrawGlowEllipse(orbX, orbY + 26, 270, 112, new Color(255, 103, 54, 22));
-            DrawGlowEllipse(orbX, orbY, 150, 68, new Color(255, 166, 83, 25));
-            DrawSunHalo(orbX, orbY, 72, new Color(255, 103, 75, 18));
-            DrawSunHalo(orbX, orbY, 46, new Color(255, 139, 82, 28));
+            DrawGlowEllipse(orbX, orbY + 42, 265, 92, new Color(255, 65, 48, 13));
+            DrawGlowEllipse(orbX, orbY + 16, 180, 62, new Color(255, 103, 54, 16));
+            DrawGlowEllipse(orbX, orbY, 96, 40, new Color(255, 166, 83, 20));
+            DrawSunHalo(orbX, orbY, 64, new Color(255, 103, 75, 16));
+            DrawSunHalo(orbX, orbY, 40, new Color(255, 139, 82, 22));
         }
         else if (scene.Name == "sunrise")
         {
-            DrawGlowEllipse(orbX, orbY + 66, 330, 145, new Color(255, 129, 92, 17));
-            DrawGlowEllipse(orbX, orbY + 20, 215, 92, new Color(255, 171, 112, 22));
-            DrawSunHalo(orbX, orbY, 54, new Color(255, 144, 112, 24));
-            DrawSunHalo(orbX, orbY, 34, new Color(255, 203, 154, 44));
+            DrawGlowEllipse(orbX, orbY + 40, 230, 86, new Color(255, 129, 92, 12));
+            DrawGlowEllipse(orbX, orbY + 16, 155, 58, new Color(255, 171, 112, 16));
+            DrawSunHalo(orbX, orbY, 48, new Color(255, 144, 112, 20));
+            DrawSunHalo(orbX, orbY, 30, new Color(255, 203, 154, 36));
         }
         else if (scene.Name == "day")
         {
