@@ -47,12 +47,12 @@ internal sealed class HyperCraftGame : Game
     [
         new("sunrise", Vector3.Normalize(new Vector3(-.62f, .20f, -.76f)),
             new Color(57, 67, 119), new Color(255, 160, 119), new Color(190, 126, 124),
-            new Color(255, 210, 190, 142), new Color(255, 224, 183), new Color(255, 126, 100),
-            new Vector3(1.02f, .79f, .73f), new Vector3(1.0f, .55f, .34f), .62f, .22f, .43f, true, false),
+            new Color(255, 201, 177, 125), new Color(255, 225, 188), new Color(255, 133, 103),
+            new Vector3(1.02f, .79f, .73f), new Vector3(1.0f, .55f, .34f), .62f, .23f, .22f, true, false),
         new("sunset", Vector3.Normalize(new Vector3(.62f, .16f, .77f)),
             new Color(55, 59, 119), new Color(255, 135, 99), new Color(190, 105, 105),
-            new Color(255, 188, 169, 145), new Color(255, 220, 169), new Color(255, 104, 83),
-            new Vector3(1.08f, .72f, .69f), new Vector3(1.0f, .43f, .22f), .78f, .78f, .42f, true, false),
+            new Color(255, 176, 151, 135), new Color(255, 226, 177), new Color(255, 104, 72),
+            new Vector3(1.08f, .72f, .69f), new Vector3(1.0f, .43f, .22f), .78f, .61f, .22f, true, false),
         new("day", Vector3.Normalize(new Vector3(.38f, .88f, .28f)),
             new Color(48, 108, 174), new Color(183, 216, 233), new Color(119, 166, 194),
             new Color(255, 255, 255, 128), new Color(255, 246, 221), new Color(255, 219, 164),
@@ -1671,10 +1671,12 @@ internal sealed class HyperCraftGame : Game
                 (byte)MathHelper.Lerp(scene.SkyTop.R, scene.SkyHorizon.R, horizonBlend),
                 (byte)MathHelper.Lerp(scene.SkyTop.G, scene.SkyHorizon.G, horizonBlend),
                 (byte)MathHelper.Lerp(scene.SkyTop.B, scene.SkyHorizon.B, horizonBlend));
-            int y0 = i * height / bands;
-            int y1 = (i + 1) * height / bands + 1;
+            int skyHeight = (int)(height * .40f);
+            int y0 = i * skyHeight / bands;
+            int y1 = (i + 1) * skyHeight / bands + 1;
             DrawRect(0, y0, width, y1 - y0, band);
         }
+        DrawRect(0, (int)(height * .40f), width, height, scene.SkyHorizon);
         spriteBatch.End();
 
         spriteBatch.Begin(
@@ -1698,17 +1700,18 @@ internal sealed class HyperCraftGame : Game
         int orbY = (int)(height * scene.OrbY);
         if (scene.Name == "sunset")
         {
-            DrawGlowEllipse(orbX, (int)(height * .59f), 360, 150, new Color(255, 103, 77, 20));
-            DrawGlowEllipse(orbX, (int)(height * .59f), 250, 105, new Color(255, 141, 91, 24));
-            DrawGlowEllipse(orbX, orbY, 142, 70, new Color(255, 114, 82, 35));
-            DrawSunHalo(orbX, orbY, 54, new Color(255, 107, 79, 22));
-            DrawSunHalo(orbX, orbY, 34, new Color(255, 153, 100, 48));
+            DrawGlowEllipse(orbX, (int)(height * .40f), 470, 205, new Color(255, 82, 65, 35));
+            DrawGlowEllipse(orbX, (int)(height * .39f), 330, 150, new Color(255, 126, 78, 43));
+            DrawGlowEllipse(orbX, (int)(height * .34f), 190, 92, new Color(255, 169, 101, 48));
+            DrawSunHalo(orbX, orbY, 82, new Color(255, 103, 75, 22));
+            DrawSunHalo(orbX, orbY, 51, new Color(255, 139, 82, 44));
         }
         else if (scene.Name == "sunrise")
         {
-            DrawGlowEllipse(orbX, (int)(height * .60f), 320, 130, new Color(255, 154, 119, 25));
-            DrawSunHalo(orbX, orbY, 48, new Color(255, 144, 112, 26));
-            DrawSunHalo(orbX, orbY, 29, new Color(255, 203, 154, 54));
+            DrawGlowEllipse(orbX, (int)(height * .39f), 390, 175, new Color(255, 153, 112, 35));
+            DrawGlowEllipse(orbX, (int)(height * .35f), 230, 105, new Color(255, 180, 123, 37));
+            DrawSunHalo(orbX, orbY, 60, new Color(255, 144, 112, 32));
+            DrawSunHalo(orbX, orbY, 36, new Color(255, 203, 154, 64));
         }
         else if (scene.Name == "day")
         {
@@ -1723,8 +1726,12 @@ internal sealed class HyperCraftGame : Game
 
         if (scene.ShowOrb)
         {
-            int orbRadius = scene.Name == "sunset" ? 19 : scene.Name == "sunrise" ? 16 : scene.Name == "night" ? 12 : 14;
+            int orbRadius = scene.Name == "sunset" ? 27 : scene.Name == "sunrise" ? 22 : scene.Name == "night" ? 12 : 14;
             DrawSunHalo(orbX, orbY, orbRadius, scene.OrbColor);
+            if (scene.Name == "sunset")
+                DrawSunHalo(orbX, orbY - 2, 15, new Color(255, 238, 194, 235));
+            if (scene.Name == "sunrise")
+                DrawSunHalo(orbX, orbY - 2, 12, new Color(255, 241, 211, 230));
             if (scene.Name == "night")
                 DrawSunHalo(orbX - 4, orbY - 3, 10, new Color(236, 242, 255, 255));
         }
@@ -1735,8 +1742,8 @@ internal sealed class HyperCraftGame : Game
             DepthStencilState.None, RasterizerState.CullNone);
         if (cloudTexture != null)
         {
-            int cloudHeight = (int)(height * .39f);
-            var cloudRect = new Rectangle(0, (int)(height * .045f), width, cloudHeight);
+            int cloudHeight = (int)(height * .27f);
+            var cloudRect = new Rectangle(0, (int)(height * .015f), width, cloudHeight);
             spriteBatch.Draw(cloudTexture, cloudRect, scene.CloudTint);
         }
         spriteBatch.End();
