@@ -1,4 +1,4 @@
-name: HyperCraft - HLSL build and visual regression test
+name: HyperCraft - Direct3D 11 HLSL build and visual test
 
 on:
   push:
@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 jobs:
-  windows-build:
-    name: Build single-file Windows 11 x64
+  build-and-visual-test:
+    name: Build, launch and inspect HyperCraft on Windows 11
     runs-on: windows-latest
     steps:
       - name: Check out source
@@ -29,82 +29,69 @@ jobs:
         run: |
           dotnet tool install --global dotnet-mgfxc --version 3.8.6.1
           $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
-          mgfxc HyperCraft/Assets/World.fx HyperCraft/Assets/World.mgfxo /Profile:OpenGL
-
-      - name: Upload compiled OpenGL HLSL effect for visual test
-        uses: actions/upload-artifact@v4
-        with:
-          name: HyperCraft-Compiled-HLSL
-          path: HyperCraft/Assets/World.mgfxo
-          if-no-files-found: error
-          retention-days: 7
+          mgfxc HyperCraft/Assets/World.fx HyperCraft/Assets/World.mgfxo /Profile:DirectX_11
 
       - name: Restore
         run: dotnet restore HyperCraft/HyperCraft.csproj
 
-      - name: Publish one-file Windows executable
+      - name: Publish single-file Windows executable
         run: dotnet publish HyperCraft/HyperCraft.csproj -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true
 
-      - name: Verify one-file output
+      - name: Verify single-file release
         shell: pwsh
         run: |
-          $exe = "HyperCraft/bin/Release/net8.0/win-x64/publish/HyperCraft.exe"
+          $publish = "HyperCraft/bin/Release/net8.0-windows/win-x64/publish"
+          $exe = Join-Path $publish "HyperCraft.exe"
           if (!(Test-Path $exe)) { throw "Published HyperCraft.exe is missing." }
-          $files = Get-ChildItem "HyperCraft/bin/Release/net8.0/win-x64/publish"
+          $files = @(Get-ChildItem $publish -File)
           if ($files.Count -ne 1 -or $files[0].Name -ne "HyperCraft.exe") {
-            throw "Publish folder contains files outside the requested single EXE: $($files.Name -join ', ')"
+            throw "Publish folder is not one-file: $($files.Name -join ', ')"
           }
-          Write-Host "Single-file executable size: $((Get-Item $exe).Length) bytes"
+          Write-Host "Single-file EXE: $((Get-Item $exe).Length) bytes"
 
-      - name: Upload Windows executable
+      - name: Upload Windows 11 x64 executable
         uses: actions/upload-artifact@v4
         with:
           name: HyperCraft-Windows-11-x64
-          path: HyperCraft/bin/Release/net8.0/win-x64/publish/HyperCraft.exe
+          path: HyperCraft/bin/Release/net8.0-windows/win-x64/publish/HyperCraft.exe
           if-no-files-found: error
           retention-days: 30
 
-  visual-smoke-test:
-    name: Launch same game with Mesa and capture frame
-    needs: windows-build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Install .NET 8
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-
-      - name: Install Mesa and virtual display
+      - name: Launch game and capture Direct3D frame
+        shell: pwsh
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 libx11-6 libxrandr2 libxi6 libxcursor1 libxinerama1
+          $outDir = Join-Path $env:GITHUB_WORKSPACE "test-output"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $env:HYPERCRAFT_TEST_OUTPUT = $outDir
+          $exe = Join-Path $env:GITHUB_WORKSPACE "HyperCraft/bin/Release/net8.0-windows/win-x64/publish/HyperCraft.exe"
+          $process = Start-Process -FilePath $exe -ArgumentList @("--smoke-test") -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru
+          try {
+            if (!$process.WaitForExit(90000)) {
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+              throw "HyperCraft did not finish its Direct3D screenshot test within 90 seconds."
+            }
+            $process.Refresh()
+            $log = Join-Path $outDir "HyperCraft-runtime.txt"
+            if (Test-Path $log) { Get-Content $log | Write-Host }
+            if ($process.ExitCode -ne 0) {
+              throw "HyperCraft smoke test exited with code $($process.ExitCode)."
+            }
+          }
+          finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+          }
 
-      - name: Download the already-compiled HLSL effect
-        uses: actions/download-artifact@v4
-        with:
-          name: HyperCraft-Compiled-HLSL
-          path: HyperCraft/Assets
+          $image = Join-Path $outDir "HyperCraft-smoke.png"
+          $log = Join-Path $outDir "HyperCraft-runtime.txt"
+          if (!(Test-Path $image)) { throw "No Direct3D screenshot was produced." }
+          if (!(Test-Path $log)) { throw "No runtime diagnostics were produced." }
+          $diagnostics = Get-Content $log -Raw
+          if (!$diagnostics.Contains("VISUAL_TEST_PASSED")) {
+            throw "The rendered image did not pass its scene and pixel-variation checks."
+          }
+          Write-Host "Direct3D screenshot and scene validation passed."
 
-      - name: Restore visual-test project
-        run: dotnet restore HyperCraft/HyperCraft.LinuxTest.csproj
-
-      - name: Launch game and capture the rendered frame
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p test-output
-          export HYPERCRAFT_TEST_OUTPUT="$GITHUB_WORKSPACE/test-output"
-          export LIBGL_ALWAYS_SOFTWARE=1
-          export MESA_GL_VERSION_OVERRIDE=3.3
-          xvfb-run -a -s "-screen 0 1280x720x24" dotnet run --project HyperCraft/HyperCraft.LinuxTest.csproj -c Release -- --smoke-test
-          test -s test-output/HyperCraft-smoke.png
-          grep -q "VISUAL_TEST_PASSED" test-output/HyperCraft-runtime.txt
-          cat test-output/HyperCraft-runtime.txt
-
-      - name: Upload rendered frame and diagnostics
+      - name: Upload screenshot and runtime diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
