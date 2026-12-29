@@ -991,12 +991,14 @@ internal sealed class HyperCraftGame : Game
             DepthStencilState.None,
             RasterizerState.CullNone);
 
-        DrawRect(18, 18, 230, 62, new Color(10, 19, 29, 168));
-        DrawText("HYPERCRAFT", 30, 27, 2, new Color(239, 247, 255));
-        DrawText("WORLD 01  /  BUILD MODE", 30, 49, 1, new Color(138, 190, 222));
-        DrawRect(18, 89, 316, 42, new Color(10, 19, 29, 128));
-        DrawText("WASD MOVE   MOUSE LOOK", 28, 98, 1, new Color(225, 237, 247));
-        DrawText("SHIFT BOOST  SPACE / CTRL FLY", 28, 114, 1, new Color(225, 237, 247));
+        DrawRect(18, 18, 270, 70, new Color(9, 18, 29, 190));
+        DrawRect(18, 18, 4, 70, new Color(108, 194, 143));
+        DrawText("HYPERCRAFT", 32, 25, 3, new Color(245, 250, 255));
+        DrawText("WORLD 01  /  BUILD MODE", 32, 53, 2, new Color(155, 204, 225));
+
+        DrawRect(18, 98, 390, 54, new Color(9, 18, 29, 150));
+        DrawText("WASD MOVE  MOUSE LOOK  SHIFT RUN", 28, 106, 2, new Color(231, 242, 249));
+        DrawText("SPACE UP  CTRL DOWN  F1 HUD  F MOUSE", 28, 130, 2, new Color(190, 211, 227));
 
         int slotSize = 46;
         int gap = 5;
