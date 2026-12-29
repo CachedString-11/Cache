@@ -255,6 +255,7 @@ internal sealed class HyperCraftGame : GameWindow
     protected override void OnUpdateFrame(FrameEventArgs args)
     {
         base.OnUpdateFrame(args);
+        elapsed += args.Time;
         if (!IsFocused) return;
         float dt = (float)Math.Min(args.Time, .04);
         var input = KeyboardState;
@@ -280,7 +281,6 @@ internal sealed class HyperCraftGame : GameWindow
         if (input.IsKeyPressed(Keys.D5)) selectedBlock=6;
         if (input.IsKeyPressed(Keys.D6)) selectedBlock=7;
         if (input.IsKeyPressed(Keys.R)) { camera = new Vector3(32,27,48); yaw=-90; pitch=-22; }
-        elapsed += args.Time;
     }
 
     protected override void OnMouseMove(MouseMoveEventArgs e)
