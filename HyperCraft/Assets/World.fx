@@ -93,8 +93,10 @@ float4 PSMain(PSInput input) : COLOR0
     float3 ambient = lerp(float3(0.16, 0.19, 0.23),
                           float3(0.40, 0.48, 0.54), hemisphere);
     float3 direct = float3(1.0, 0.94, 0.82) * (nDotL * 1.02);
-    float3 material = tex2D(BlockAtlasSampler, input.TexCoord).rgb;
-    float3 albedo = pow(max(material * input.Color.rgb, 0.001), 2.2);
+    float4 materialSample = tex2D(BlockAtlasSampler, input.TexCoord);
+    if (input.TexCoord.x > (10.0 / 12.0))
+        clip(materialSample.a - 0.42);
+    float3 albedo = pow(max(materialSample.rgb * input.Color.rgb, 0.001), 2.2);
     float fineGrain = Hash31(floor(input.WorldPosition * 2.8));
     float broadGrain = Hash31(floor(input.WorldPosition * 0.55));
     float textureVariation = lerp(0.945, 1.055, fineGrain) * lerp(0.98, 1.02, broadGrain);
