@@ -266,6 +266,12 @@ internal sealed class HyperCraftGame : Game
         };
     }
 
+    private static float StreamCenterX(int z, int lakeX, int lakeZ)
+    {
+        float distance = z - lakeZ;
+        return lakeX - 4f + MathF.Sin(distance * .055f) * 8f + distance * .07f;
+    }
+
     private void BuildWorld()
     {
         const int lakeX = 88;
@@ -295,6 +301,10 @@ internal sealed class HyperCraftGame : Game
                                      + (micro - .5f) * 1.8f + Math.Max(0f, ridge - .55f) * 8f + mountainLift);
 
             float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
+            float streamDistance = z > lakeZ
+                ? MathF.Abs(x - StreamCenterX(z, lakeX, lakeZ))
+                : float.MaxValue;
+
             if (lakeDistance < lakeRadius)
             {
                 float normalizedDistance = lakeDistance / lakeRadius;
@@ -302,11 +312,19 @@ internal sealed class HyperCraftGame : Game
                 h = Math.Min(h, (int)bowl);
             }
 
+            // A shallow meandering stream drains the lake into the foreground valley.
+            if (streamDistance < 4.2f && z < WorldSize - 2)
+            {
+                float channelBed = 10.0f + streamDistance * 1.35f;
+                h = Math.Min(h, (int)MathF.Round(channelBed));
+            }
+
             h = Math.Clamp(h, 6, 49);
             heights[x, z] = h;
 
             bool beach = lakeDistance >= lakeRadius * .66f && lakeDistance <= lakeRadius + 2.5f;
-            byte surfaceType = h >= 34 ? (byte)9 : h >= 28 ? (byte)3 : beach ? (byte)5 : (byte)1;
+            bool streamSand = streamDistance >= 2.3f && streamDistance < 5.5f;
+            byte surfaceType = h >= 34 ? (byte)9 : h >= 28 ? (byte)3 : (beach || streamSand) ? (byte)5 : (byte)1;
             for (int y = 0; y <= h; y++)
             {
                 if (y == h)
@@ -319,22 +337,29 @@ internal sealed class HyperCraftGame : Game
                     blocks[x, y, z] = 3;
             }
 
-            if (lakeDistance < lakeRadius * .76f && h < WaterLevel - 1)
+            bool lakeWater = lakeDistance < lakeRadius * .76f;
+            bool streamWater = streamDistance < 2.3f && z < WorldSize - 2;
+            if ((lakeWater || streamWater) && h < WaterLevel - 1)
                 blocks[x, WaterLevel, z] = 4;
         }
 
         // Thick, irregular voxel canopies replace the floating cube-like trees.
-        for (int x = 8; x < WorldSize - 8; x += 13)
-        for (int z = 8; z < WorldSize - 8; z += 13)
+        for (int cellX = 8; cellX < WorldSize - 8; cellX += 13)
+        for (int cellZ = 8; cellZ < WorldSize - 8; cellZ += 13)
         {
+            int x = Math.Clamp(cellX + (int)(Hash01(cellX * 19 + 7, cellZ * 13 + 5) * 7f) - 3, 4, WorldSize - 5);
+            int z = Math.Clamp(cellZ + (int)(Hash01(cellX * 23 + 17, cellZ * 11 + 3) * 7f) - 3, 4, WorldSize - 5);
             float roll = Hash01(x * 11 + 3, z * 7 + 19);
             float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
-            bool spawnClearing = x >= 60 && x <= 100 && z >= 92 && z <= WorldSize - 4;
-            if (roll < .70f || lakeDistance < lakeRadius + 4f || heights[x, z] < 11 || heights[x, z] > 26 || spawnClearing)
+            float forestNoise = ValueNoise(x / 22f + 9f, z / 22f - 17f);
+            bool streamBank = z > lakeZ && z < WorldSize - 5 && MathF.Abs(x - StreamCenterX(z, lakeX, lakeZ)) < 5f;
+            bool spawnClearing = x >= 60 && x <= 100 && z >= 104 && z <= WorldSize - 4;
+            if (roll < .67f + forestNoise * .12f || lakeDistance < lakeRadius + 4f ||
+                heights[x, z] < 11 || heights[x, z] > 26 || spawnClearing || streamBank)
                 continue;
 
             AddTree(x, heights[x, z] + 1, z,
-                5 + (int)(Hash01(x, z) * 3),
+                5 + (int)(Hash01(x, z) * 4),
                 2 + (int)(Hash01(x * 3 + 17, z * 5 + 29) * 2));
         }
 
