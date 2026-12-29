@@ -44,7 +44,7 @@ internal sealed class HyperCraftGame : Game
     private const int AtlasTileSize = 16;
     private const int AtlasColumns = 20;
     private const int ChunkSize = 16;
-    private const int ShadowMapSize = 1024;
+    private const int ShadowMapSize = 2048;
     private readonly List<ChunkMesh> terrainChunks = new();
     private readonly List<TerrainVertex> waterVertices = new(12_000);
 
@@ -979,7 +979,7 @@ internal sealed class HyperCraftGame : Game
             ? 3
             : (sideA ? 1 : 0) + (sideB ? 1 : 0) + (cornerSolid ? 1 : 0);
 
-        return 1f - occlusion * .075f;
+        return 1f - occlusion * .052f;
     }
 
     private bool IsSolid(int x, int y, int z) =>
