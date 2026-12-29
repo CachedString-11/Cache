@@ -44,6 +44,7 @@ internal sealed class HyperCraftGame : Game
     private const int AtlasTileSize = 16;
     private const int AtlasColumns = 12;
     private const int ChunkSize = 16;
+    private const int ShadowMapSize = 1024;
     private readonly List<ChunkMesh> terrainChunks = new();
     private readonly List<TerrainVertex> waterVertices = new(12_000);
 
@@ -51,6 +52,7 @@ internal sealed class HyperCraftGame : Game
     private Texture2D? pixel;
     private Texture2D? blockAtlas;
     private Texture2D? cloudTexture;
+    private RenderTarget2D? shadowTarget;
     private Effect? worldEffect;
     private VertexBuffer? waterBuffer;
     private int terrainPrimitiveCount;
@@ -125,6 +127,9 @@ internal sealed class HyperCraftGame : Game
         pixel.SetData([Color.White]);
         blockAtlas = CreateBlockAtlas();
         cloudTexture = CreateCloudTexture();
+        shadowTarget = new RenderTarget2D(
+            GraphicsDevice, ShadowMapSize, ShadowMapSize, false,
+            SurfaceFormat.Single, DepthFormat.Depth24);
 
         BuildWorld();
         BuildSunlightMap();
@@ -761,6 +766,15 @@ internal sealed class HyperCraftGame : Game
 
     protected override void Draw(GameTime gameTime)
     {
+        Vector3 lightDirection = Vector3.Normalize(new Vector3(.42f, 1f, .30f));
+        Vector3 lightTarget = new(WorldSize * .5f, 19f, WorldSize * .5f);
+        Vector3 lightPosition = lightTarget + lightDirection * 230f;
+        Matrix lightView = Matrix.CreateLookAt(lightPosition, lightTarget, Vector3.Up);
+        Matrix lightProjection = Matrix.CreateOrthographic(220f, 220f, 1f, 460f);
+        Matrix lightViewProjection = lightView * lightProjection;
+
+        RenderShadowMap(lightViewProjection);
+        GraphicsDevice.SetRenderTarget(null);
         GraphicsDevice.Clear(new Color(80, 148, 211));
         int width = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferWidth);
         int height = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferHeight);
@@ -778,7 +792,7 @@ internal sealed class HyperCraftGame : Game
         if (worldEffect != null)
         {
             var frustum = new BoundingFrustum(view * projection);
-            SetEffectParameters(wvp, world, false);
+            SetEffectParameters(wvp, world, lightViewProjection, false);
             GraphicsDevice.BlendState = BlendState.Opaque;
 
             foreach (ChunkMesh chunk in terrainChunks)
@@ -789,7 +803,7 @@ internal sealed class HyperCraftGame : Game
 
             if (waterBuffer != null && waterPrimitiveCount > 0)
             {
-                SetEffectParameters(wvp, world, true);
+                SetEffectParameters(wvp, world, lightViewProjection, true);
                 GraphicsDevice.BlendState = BlendState.AlphaBlend;
                 DrawMesh(waterBuffer, waterPrimitiveCount);
                 GraphicsDevice.BlendState = BlendState.Opaque;
@@ -809,16 +823,43 @@ internal sealed class HyperCraftGame : Game
         base.Draw(gameTime);
     }
 
-    private void SetEffectParameters(Matrix wvp, Matrix world, bool water)
+    private void SetEffectParameters(Matrix wvp, Matrix world, Matrix lightViewProjection, bool water)
     {
         worldEffect!.Parameters["WorldViewProjection"].SetValue(wvp);
         worldEffect.Parameters["World"].SetValue(world);
+        worldEffect.Parameters["LightViewProjection"].SetValue(lightViewProjection);
         worldEffect.Parameters["CameraPosition"].SetValue(camera);
         worldEffect.Parameters["BlockAtlas"].SetValue(blockAtlas);
+        worldEffect.Parameters["ShadowMap"].SetValue(shadowTarget);
         worldEffect.Parameters["SunDirection"].SetValue(Vector3.Normalize(new Vector3(-.42f, -1f, -.3f)));
         worldEffect.Parameters["FogColor"].SetValue(new Vector3(.34f, .57f, .78f));
         worldEffect.Parameters["Time"].SetValue(elapsed);
         worldEffect.Parameters["WaterMode"].SetValue(water ? 1f : 0f);
+    }
+
+    private void RenderShadowMap(Matrix lightViewProjection)
+    {
+        if (worldEffect == null || shadowTarget == null)
+            return;
+
+        // Unbind before using the same texture as a render target.
+        worldEffect.Parameters["ShadowMap"].SetValue((Texture2D?)null);
+        GraphicsDevice.SetRenderTarget(shadowTarget);
+        GraphicsDevice.Clear(Color.White);
+        GraphicsDevice.DepthStencilState = DepthStencilState.Default;
+        GraphicsDevice.BlendState = BlendState.Opaque;
+        GraphicsDevice.RasterizerState = RasterizerState.CullNone;
+
+        EffectTechnique mainTechnique = worldEffect.Techniques["HyperCraft"];
+        worldEffect.CurrentTechnique = worldEffect.Techniques["ShadowDepth"];
+        worldEffect.Parameters["LightViewProjection"].SetValue(lightViewProjection);
+
+        foreach (ChunkMesh chunk in terrainChunks)
+            DrawMesh(chunk.Buffer, chunk.PrimitiveCount);
+
+        worldEffect.CurrentTechnique = mainTechnique;
+        GraphicsDevice.SetRenderTarget(null);
+        worldEffect.Parameters["ShadowMap"].SetValue(shadowTarget);
     }
 
     private void DrawMesh(VertexBuffer? buffer, int primitiveCount)
@@ -1153,6 +1194,7 @@ internal sealed class HyperCraftGame : Game
         pixel?.Dispose();
         blockAtlas?.Dispose();
         cloudTexture?.Dispose();
+        shadowTarget?.Dispose();
         spriteBatch?.Dispose();
         base.UnloadContent();
     }
