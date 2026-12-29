@@ -407,6 +407,15 @@ internal sealed class HyperCraftGame : GameWindow
             WriteSmokeLog($"sampled_unique_colors: {colors.Count}");
             WriteSmokeLog($"gl_error_after_capture: {GL.GetError()}");
             WriteSmokeLog($"screenshot: {imagePath}");
+            if (changed < 10000 || colors.Count < 20 || vertexCount == 0)
+            {
+                WriteSmokeLog("VISUAL_TEST_FAILED: rendered frame is blank or the world mesh is missing.");
+                Environment.ExitCode = 1;
+            }
+            else
+            {
+                WriteSmokeLog("VISUAL_TEST_PASSED: rendered world pixels detected.");
+            }
         }
         catch (Exception ex)
         {
