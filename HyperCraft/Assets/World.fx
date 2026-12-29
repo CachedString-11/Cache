@@ -185,7 +185,9 @@ float4 PSMain(PSInput input) : COLOR0
         // Water reflects the current sky palette, so twilight and moonlight reach the lake.
         float3 reflectionDirection = reflect(-viewDirection, normal);
         float reflectionHeight = saturate(reflectionDirection.y * 0.5 + 0.5);
-        float3 reflectedSky = lerp(SkyHorizonColor, SkyZenithColor,
+        float3 skyHorizonLinear = pow(max(SkyHorizonColor, 0.001), 2.2);
+        float3 skyZenithLinear = pow(max(SkyZenithColor, 0.001), 2.2);
+        float3 reflectedSky = lerp(skyHorizonLinear, skyZenithLinear,
                                   smoothstep(0.22, 0.94, reflectionHeight));
 
         float reflectionMask = saturate(fresnel * 2.0 + 0.18);
