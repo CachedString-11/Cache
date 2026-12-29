@@ -1680,7 +1680,7 @@ internal sealed class HyperCraftGame : Game
         worldEffect.CurrentTechnique = worldEffect.Techniques["ShadowDepth"];
         worldEffect.Parameters["LightViewProjection"].SetValue(lightViewProjection);
 
-        foreach (ChunkMesh chunk in terrainChunks)
+        foreach (ChunkMesh chunk in terrainChunks.Values)
             DrawMesh(chunk.Buffer, chunk.PrimitiveCount);
 
         worldEffect.CurrentTechnique = mainTechnique;
@@ -2081,7 +2081,7 @@ internal sealed class HyperCraftGame : Game
 
     protected override void UnloadContent()
     {
-        foreach (ChunkMesh chunk in terrainChunks)
+        foreach (ChunkMesh chunk in terrainChunks.Values)
             chunk.Buffer.Dispose();
         terrainChunks.Clear();
         waterBuffer?.Dispose();
