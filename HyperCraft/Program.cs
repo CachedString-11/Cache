@@ -149,9 +149,9 @@ internal sealed class HyperCraftGame : Game
             float n2 = Hash01(x * 7 + tile * 101, y * 13 + tile * 19);
             Color color = tile switch
             {
-                0 => TextureNoise(new Color(83, 145, 56), n, 30),       // grass top
-                1 => y < 4 ? TextureNoise(new Color(77, 132, 49), n, 24)
-                           : TextureNoise(new Color(111, 78, 48), n, 28), // grass side
+                0 => TextureNoise(new Color(68, 119, 61), n, 30),       // grass top
+                1 => y < 4 ? TextureNoise(new Color(63, 111, 54), n, 24)
+                           : TextureNoise(new Color(101, 73, 49), n, 28), // grass side
                 2 => TextureNoise(new Color(116, 82, 54), n, 34),       // dirt
                 3 => TextureNoise(new Color(120, 127, 132), n, 27),     // stone
                 4 => TextureNoise(new Color(213, 191, 139), n, 20),     // sand
@@ -382,8 +382,8 @@ internal sealed class HyperCraftGame : Game
         }
 
         // Thick, irregular voxel canopies replace the floating cube-like trees.
-        for (int cellX = 7; cellX < WorldSize - 7; cellX += 10)
-        for (int cellZ = 7; cellZ < WorldSize - 7; cellZ += 10)
+        for (int cellX = 6; cellX < WorldSize - 6; cellX += 8)
+        for (int cellZ = 6; cellZ < WorldSize - 6; cellZ += 8)
         {
             int x = Math.Clamp(cellX + (int)(Hash01(cellX * 19 + 7, cellZ * 13 + 5) * 9f) - 4, 4, WorldSize - 5);
             int z = Math.Clamp(cellZ + (int)(Hash01(cellX * 23 + 17, cellZ * 11 + 3) * 9f) - 4, 4, WorldSize - 5);
@@ -392,7 +392,7 @@ internal sealed class HyperCraftGame : Game
             float forestNoise = ValueNoise(x / 22f + 9f, z / 22f - 17f);
             bool streamBank = z > lakeZ && z < WorldSize - 5 && MathF.Abs(x - StreamCenterX(z, lakeX, lakeZ)) < 8f;
             bool spawnClearing = x >= 60 && x <= 100 && z >= 104 && z <= WorldSize - 4;
-            if (roll < .67f - forestNoise * .18f || lakeDistance < lakeRadius + 4f ||
+            if (roll < .53f - forestNoise * .12f || lakeDistance < lakeRadius + 4f ||
                 heights[x, z] < 11 || heights[x, z] > 26 || spawnClearing || streamBank)
                 continue;
 
@@ -440,6 +440,13 @@ internal sealed class HyperCraftGame : Game
         }
 
         AddCabin();
+
+        // Spawn above the southern meadow with a clear view across the lake and mountain ridge.
+        const int spawnX = 82;
+        const int spawnZ = 145;
+        camera = new Vector3(spawnX + .5f, heights[spawnX, spawnZ] + 8.5f, spawnZ + .5f);
+        yaw = -90f;
+        pitch = -19f;
     }
 
     private void AddCabin()
@@ -865,9 +872,9 @@ internal sealed class HyperCraftGame : Game
                     continue;
 
                 float roll = Hash01(x * 19 + 5, z * 23 + 11);
-                if (roll > .885f)
+                if (roll > .72f)
                     AddPlantCross(chunkVertices, x, y + 1, z, 11);
-                else if (roll > .77f)
+                else if (roll > .48f)
                     AddPlantCross(chunkVertices, x, y + 1, z, 10);
             }
 
