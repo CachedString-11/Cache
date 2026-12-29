@@ -82,7 +82,7 @@ internal sealed class HyperCraftGame : Game
             PreferredBackBufferWidth = SmokeTest ? 1280 : 1440,
             PreferredBackBufferHeight = SmokeTest ? 720 : 900,
             SynchronizeWithVerticalRetrace = true,
-            PreferMultiSampling = true,
+            PreferMultiSampling = false,
             GraphicsProfile = GraphicsProfile.HiDef
         };
         Content.RootDirectory = "Content";
