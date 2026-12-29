@@ -42,7 +42,7 @@ internal sealed class HyperCraftGame : Game
     private readonly int[,] heights = new int[WorldSize, WorldSize];
     private readonly float[,] sunlight = new float[WorldSize, WorldSize];
     private const int AtlasTileSize = 16;
-    private const int AtlasColumns = 20;
+    private const int AtlasColumns = 21;
     private const int ChunkSize = 16;
     private const int ShadowMapSize = 2048;
     private readonly List<ChunkMesh> terrainChunks = new();
@@ -168,6 +168,7 @@ internal sealed class HyperCraftGame : Game
                 17 => TextureNoise(new Color(108, 65, 37), n, 22),      // door
                 18 => TextureNoise(new Color(245, 174, 64), n, 18),     // lantern glow
                 19 => TextureNoise(new Color(61, 69, 76), n, 18),       // dark metal
+                20 => new Color(0, 0, 0, 0),                            // reeds cutout
                 _ => new Color(0, 0, 0, 0)
             };
 
@@ -215,6 +216,19 @@ internal sealed class HyperCraftGame : Game
                 color = new Color(255, 226, 132, 255);
             if (tile == 19 && (x == 3 || x == 12 || y == 3 || y == 12))
                 color = new Color(35, 41, 47, 255);
+            if (tile == 20)
+            {
+                bool stemA = x == 4 && y >= 2;
+                bool stemB = x == 8 && y >= 5;
+                bool stemC = x == 11 && y >= 3;
+                bool headA = x >= 3 && x <= 5 && y <= 4;
+                bool headB = x >= 7 && x <= 9 && y >= 2 && y <= 4;
+                bool headC = x >= 10 && x <= 12 && y <= 5;
+                if (stemA || stemB || stemC)
+                    color = new Color(55, 117 + (int)(n * 25), 49, 255);
+                if (headA || headB || headC)
+                    color = new Color(112, 83, 48, 255);
+            }
             if (tile == 9)
             {
                 int dx = x - 8;
@@ -297,6 +311,7 @@ internal sealed class HyperCraftGame : Game
             16 => 17,
             17 => 18,
             18 => 19,
+            20 => 20,
             9 => 7,
             _ => 3
         };
@@ -676,31 +691,39 @@ internal sealed class HyperCraftGame : Game
             blocks[x, deckY + 2, dockZ0] = 6;
         }
 
-        // A simple timber rowboat floats beside the pier.
-        int boatY = WaterLevel;
-        int boatX = 86;
-        int boatZ = 78;
-        for (int z = boatZ; z <= boatZ + 5; z++)
+        // A larger rowboat sits just above the lake surface so the transparent water
+        // pass cannot hide its deck or gunwales.
+        int boatY = WaterLevel + 1;
+        int boatCenterX = 86;
+        int boatZ = 76;
+        int[] halfWidths = [0, 1, 2, 2, 2, 2, 1, 0];
+
+        for (int row = 0; row < halfWidths.Length; row++)
         {
-            int width = z == boatZ || z == boatZ + 5 ? 1 : z == boatZ + 1 || z == boatZ + 4 ? 3 : 3;
-            int left = boatX + (3 - width) / 2;
-            for (int dx = 0; dx < width; dx++)
-                blocks[left + dx, boatY, z] = 13;
+            int half = halfWidths[row];
+            int z = boatZ + row;
+            for (int dx = -half; dx <= half; dx++)
+            {
+                int x = boatCenterX + dx;
+                blocks[x, boatY, z] = 13;
+
+                // Raised dark gunwales outline the tapered hull.
+                if (Math.Abs(dx) == half && half > 0)
+                    blocks[x, boatY + 1, z] = 6;
+            }
         }
 
-        // Dark timber gunwales outline the narrow hull.
-        for (int z = boatZ + 1; z <= boatZ + 4; z++)
-        {
-            blocks[boatX, boatY + 1, z] = 6;
-            blocks[boatX + 2, boatY + 1, z] = 6;
-        }
-        blocks[boatX + 1, boatY + 1, boatZ] = 6;
-        blocks[boatX + 1, boatY + 1, boatZ + 5] = 6;
+        // Bow and stern tips, plus a broad central bench.
+        blocks[boatCenterX, boatY + 1, boatZ] = 6;
+        blocks[boatCenterX, boatY + 1, boatZ + 7] = 6;
+        for (int dx = -1; dx <= 1; dx++)
+            blocks[boatCenterX + dx, boatY + 1, boatZ + 4] = 13;
 
-        // A cross-seat and two short oar handles make the boat silhouette recognizable.
-        blocks[boatX + 1, boatY + 1, boatZ + 2] = 13;
-        blocks[boatX - 1, boatY + 1, boatZ + 2] = 6;
-        blocks[boatX + 3, boatY + 1, boatZ + 2] = 6;
+        // Two oars project from the middle of the hull.
+        blocks[boatCenterX - 3, boatY + 1, boatZ + 3] = 6;
+        blocks[boatCenterX - 4, boatY + 1, boatZ + 2] = 13;
+        blocks[boatCenterX + 3, boatY + 1, boatZ + 3] = 6;
+        blocks[boatCenterX + 4, boatY + 1, boatZ + 2] = 13;
     }
 
     private void AddTree(int x, int groundY, int z, int trunkHeight, int crownRadius, byte trunkType = 6)
@@ -868,13 +891,21 @@ internal sealed class HyperCraftGame : Game
             for (int z = Math.Max(3, startZ); z < Math.Min(endZ, WorldSize - 3); z++)
             {
                 int y = heights[x, z];
-                if (blocks[x, y, z] != 1 || blocks[x, y + 1, z] != 0)
+                byte groundType = blocks[x, y, z];
+                if (groundType is not (1 or 5) || blocks[x, y + 1, z] != 0)
                     continue;
 
                 float roll = Hash01(x * 19 + 5, z * 23 + 11);
-                if (roll > .72f)
+                float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(88, 72));
+                float streamDistance = z > 72 ? MathF.Abs(x - StreamCenterX(z, 88, 72)) : float.MaxValue;
+                bool waterEdge = (lakeDistance > 19f && lakeDistance < 31f) ||
+                                 (streamDistance > 3.5f && streamDistance < 9.5f);
+
+                if (waterEdge && roll > .42f)
+                    AddPlantCross(chunkVertices, x, y + 1, z, 20);
+                else if (groundType == 1 && roll > .80f)
                     AddPlantCross(chunkVertices, x, y + 1, z, 11);
-                else if (roll > .48f)
+                else if (groundType == 1 && roll > .52f)
                     AddPlantCross(chunkVertices, x, y + 1, z, 10);
             }
 
@@ -939,8 +970,8 @@ internal sealed class HyperCraftGame : Game
 
     private void AddPlantCross(List<TerrainVertex> output, int x, int y, int z, int tile)
     {
-        float width = tile == 11 ? .46f : .52f;
-        float height = tile == 11 ? .92f : .78f;
+        float width = tile == 11 ? .46f : tile == 20 ? .34f : .52f;
+        float height = tile == 11 ? .92f : tile == 20 ? 1.12f : .78f;
         float cx = x + .5f;
         float cz = z + .5f;
 
