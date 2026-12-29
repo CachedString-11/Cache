@@ -42,7 +42,7 @@ internal sealed class HyperCraftGame : Game
     private readonly int[,] heights = new int[WorldSize, WorldSize];
     private readonly float[,] sunlight = new float[WorldSize, WorldSize];
     private const int AtlasTileSize = 16;
-    private const int AtlasColumns = 12;
+    private const int AtlasColumns = 14;
     private const int ChunkSize = 16;
     private const int ShadowMapSize = 1024;
     private readonly List<ChunkMesh> terrainChunks = new();
@@ -160,6 +160,8 @@ internal sealed class HyperCraftGame : Game
                 7 => TextureNoise(new Color(226, 237, 244), n, 15),     // snow
                 8 => TextureNoise(new Color(133, 139, 140), n, 30),     // rock
                 9 => TextureNoise(new Color(150, 107, 61), n, 22),      // log end
+                12 => TextureNoise(new Color(42, 91, 47), n, 40),       // pine needles
+                13 => TextureNoise(new Color(224, 220, 195), n, 18),    // birch bark
                 _ => new Color(0, 0, 0, 0)
             };
 
@@ -187,6 +189,10 @@ internal sealed class HyperCraftGame : Game
                 color = TextureNoise(new Color(78, 48, 30), n, 10);
             if (tile == 6 && n2 > .91f)
                 color = new Color(30, 79, 39);
+            if (tile == 12 && (x % 4 == 0 || n2 > .93f))
+                color = TextureNoise(new Color(28, 76, 39), n, 17);
+            if (tile == 13 && x % 5 == 0)
+                color = new Color(67, 61, 48);
             if (tile == 9)
             {
                 int dx = x - 8;
@@ -237,7 +243,7 @@ internal sealed class HyperCraftGame : Game
 
                 // Tree crowns can cast local shadows even when the terrain is low.
                 int treeY = Math.Min(WorldHeight - 1, (int)rayHeight);
-                if (treeY < WorldHeight - 1 && blocks[sx, treeY, sz] == 7)
+                if (treeY < WorldHeight - 1 && blocks[sx, treeY, sz] is 7 or 10 or 12)
                 {
                     visibility = .92f;
                     break;
@@ -261,6 +267,8 @@ internal sealed class HyperCraftGame : Game
             6 => 5,
             7 or 10 => 6,
             8 => 8,
+            11 => 13,
+            12 => 12,
             9 => 7,
             _ => 3
         };
@@ -358,9 +366,20 @@ internal sealed class HyperCraftGame : Game
                 heights[x, z] < 11 || heights[x, z] > 26 || spawnClearing || streamBank)
                 continue;
 
-            AddTree(x, heights[x, z] + 1, z,
-                5 + (int)(Hash01(x, z) * 4),
-                2 + (int)(Hash01(x * 3 + 17, z * 5 + 29) * 2));
+            int treeHeight = 6 + (int)(Hash01(x, z) * 4);
+            float species = Hash01(x * 29 + 3, z * 31 + 7);
+            if (species < .24f)
+            {
+                AddSpruce(x, heights[x, z] + 1, z, treeHeight + 1);
+            }
+            else
+            {
+                byte trunk = species < .42f ? (byte)11 : (byte)6;
+                AddTree(x, heights[x, z] + 1, z,
+                    treeHeight,
+                    2 + (int)(Hash01(x * 3 + 17, z * 5 + 29) * 2),
+                    trunk);
+            }
         }
 
         // Small stone clusters break up long uninterrupted grass surfaces.
@@ -391,13 +410,13 @@ internal sealed class HyperCraftGame : Game
         }
     }
 
-    private void AddTree(int x, int groundY, int z, int trunkHeight, int crownRadius)
+    private void AddTree(int x, int groundY, int z, int trunkHeight, int crownRadius, byte trunkType = 6)
     {
         if (groundY + trunkHeight + 5 >= WorldHeight)
             return;
 
         for (int y = 0; y < trunkHeight; y++)
-            blocks[x, groundY + y, z] = 6;
+            blocks[x, groundY + y, z] = trunkType;
 
         int crownY = groundY + trunkHeight - 1;
         float crownScale = crownRadius * crownRadius * .82f;
@@ -417,6 +436,47 @@ internal sealed class HyperCraftGame : Game
             if (blocks[px, py, pz] == 0 && Hash01(px * 3 + 71, pz * 5 + py) > .10f)
                 blocks[px, py, pz] = Hash01(px * 7 + py, pz * 11 + 3) < .22f ? (byte)10 : (byte)7;
         }
+    }
+
+    private void AddSpruce(int x, int groundY, int z, int trunkHeight)
+    {
+        int foliageTop = groundY + trunkHeight + 2;
+        if (foliageTop + 1 >= WorldHeight)
+            return;
+
+        for (int y = 0; y < trunkHeight + 2; y++)
+            blocks[x, groundY + y, z] = 6;
+
+        int layers = trunkHeight + 1;
+        for (int layer = 0; layer <= layers; layer++)
+        {
+            float t = layer / (float)layers;
+            float radius = 3.45f * (1f - t) + .35f;
+            int r = (int)MathF.Ceiling(radius);
+
+            for (int dx = -r; dx <= r; dx++)
+            for (int dz = -r; dz <= r; dz++)
+            {
+                float distance = MathF.Sqrt(dx * dx + dz * dz);
+                float irregular = Hash01(x + dx * 7 + layer * 13, z + dz * 9 - layer * 17) * .35f;
+                if (distance > radius + irregular)
+                    continue;
+
+                int px = x + dx;
+                int py = groundY + 2 + layer;
+                int pz = z + dz;
+                if (px < 1 || px >= WorldSize - 1 || py < groundY + 2 || py >= WorldHeight - 1 ||
+                    pz < 1 || pz >= WorldSize - 1)
+                    continue;
+
+                if (blocks[px, py, pz] == 0 && Hash01(px * 5 + py, pz * 7 - py) > .06f)
+                    blocks[px, py, pz] = 12;
+            }
+        }
+
+        // A small dark top point makes the conifer silhouette distinct.
+        if (foliageTop < WorldHeight - 1 && blocks[x, foliageTop, z] == 0)
+            blocks[x, foliageTop, z] = 12;
     }
 
     private static float Hash01(int x, int z)
