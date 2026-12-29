@@ -12,6 +12,11 @@ float4x4 LightViewProjection;
 float3 CameraPosition;
 float3 SunDirection;
 float3 FogColor;
+float3 AmbientTint;
+float3 SunColor;
+float3 SkyHorizonColor;
+float3 SkyZenithColor;
+float SunIntensity;
 float Time;
 float WaterMode;
 texture BlockAtlas;
@@ -104,8 +109,8 @@ float4 PSMain(PSInput input) : COLOR0
 
     float hemisphere = saturate(normal.y * 0.5 + 0.5);
     float3 ambient = lerp(float3(0.16, 0.19, 0.23),
-                          float3(0.40, 0.48, 0.54), hemisphere);
-    float3 direct = float3(1.0, 0.94, 0.82) * (nDotL * 1.02);
+                          float3(0.40, 0.48, 0.54), hemisphere) * AmbientTint;
+    float3 direct = SunColor * (nDotL * SunIntensity * 1.02);
     float4 materialSample = tex2D(BlockAtlasSampler, input.TexCoord);
     if ((input.TexCoord.x > (10.0 / 21.0) && input.TexCoord.x < (12.0 / 21.0)) || input.TexCoord.x > (20.0 / 21.0))
         clip(materialSample.a - 0.42);
@@ -148,7 +153,7 @@ float4 PSMain(PSInput input) : COLOR0
     float specularStrength = crispMaterial ? 0.15 : 0.018;
     float sunSpecular = pow(saturate(dot(normal, halfVector)), specularPower)
                       * specularStrength * nDotL * shadow;
-    lit += sunSpecular * float3(1.0, 0.91, 0.73);
+    lit += sunSpecular * SunColor * SunIntensity;
 
     // Warm emissive response for lantern glass in atlas tile 18.
     if (input.TexCoord.x > (18.0 / 20.0) && input.TexCoord.x < (19.0 / 20.0))
@@ -173,16 +178,15 @@ float4 PSMain(PSInput input) : COLOR0
         float ripple = longWave * 0.78 + crossWave * 0.22;
         float shimmer = smoothstep(0.82, 0.985, ripple) * 0.11;
 
-        float3 deepWater = float3(0.008, 0.062, 0.12);
-        float3 shallowWater = float3(0.018, 0.22, 0.33);
+        float3 deepWater = lerp(float3(0.004, 0.014, 0.045), float3(0.008, 0.062, 0.12), saturate(SunIntensity));
+        float3 shallowWater = lerp(float3(0.014, 0.055, 0.12), float3(0.018, 0.22, 0.33), saturate(SunIntensity));
         float3 waterBody = lerp(deepWater, shallowWater, saturate(nDotL * 0.62 + 0.22));
 
-        // Approximate the sky in the reflected view direction for a visible environment reflection.
+        // Water reflects the current sky palette, so twilight and moonlight reach the lake.
         float3 reflectionDirection = reflect(-viewDirection, normal);
         float reflectionHeight = saturate(reflectionDirection.y * 0.5 + 0.5);
-        float3 skyHorizon = float3(0.48, 0.69, 0.82);
-        float3 skyZenith = float3(0.085, 0.22, 0.43);
-        float3 reflectedSky = lerp(skyHorizon, skyZenith, smoothstep(0.22, 0.94, reflectionHeight));
+        float3 reflectedSky = lerp(SkyHorizonColor, SkyZenithColor,
+                                  smoothstep(0.22, 0.94, reflectionHeight));
 
         float reflectionMask = saturate(fresnel * 2.0 + 0.18);
         float reflectionDistortion = ripple * 0.025;
@@ -191,7 +195,8 @@ float4 PSMain(PSInput input) : COLOR0
 
         float deepFade = saturate((input.WorldPosition.y - 6.0) / 7.0);
         lit = lerp(lit * 0.72, lit, deepFade);
-        lit += (specular * 0.95 + shimmer) * float3(0.92, 0.96, 1.0);
+        float3 waterHighlight = lerp(float3(0.28, 0.39, 0.72), SunColor, saturate(SunIntensity));
+        lit += (specular * 0.95 + shimmer) * waterHighlight;
         alpha = 0.96;
     }
     else
