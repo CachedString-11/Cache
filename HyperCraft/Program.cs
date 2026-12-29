@@ -56,7 +56,7 @@ internal sealed class HyperCraftGame : Game
     private int terrainPrimitiveCount;
     private int waterPrimitiveCount;
 
-    private Vector3 camera = new(WorldSize * .5f, 34f, WorldSize - 32f);
+    private Vector3 camera = new(WorldSize * .5f, 38f, WorldSize - 22f);
     private float yaw = -90f;
     private float pitch = -24f;
     private float elapsed;
@@ -885,9 +885,9 @@ internal sealed class HyperCraftGame : Game
             RasterizerState.CullNone);
         if (cloudTexture != null)
         {
-            int cloudHeight = (int)(height * .64f);
-            var cloudRect = new Rectangle(0, 0, width, cloudHeight);
-            spriteBatch.Draw(cloudTexture, cloudRect, new Color(255, 255, 255, 184));
+            int cloudHeight = (int)(height * .42f);
+            var cloudRect = new Rectangle(0, (int)(height * .025f), width, cloudHeight);
+            spriteBatch.Draw(cloudTexture, cloudRect, new Color(255, 255, 255, 150));
         }
         spriteBatch.End();
 
@@ -902,8 +902,8 @@ internal sealed class HyperCraftGame : Game
 
     private Texture2D CreateCloudTexture()
     {
-        const int width = 512;
-        const int height = 256;
+        const int width = 1024;
+        const int height = 384;
         Color[] pixels = new Color[width * height];
 
         for (int y = 0; y < height; y++)
@@ -912,29 +912,30 @@ internal sealed class HyperCraftGame : Game
             float fx = x / (float)width;
             float fy = y / (float)height;
 
-            float broad = ValueNoise(x / 92f + 2.7f, y / 27f + 9.1f);
-            float medium = ValueNoise(x / 39f - 13.2f, y / 13f + 4.4f);
-            float detail = ValueNoise(x / 17f + 31.6f, y / 7.5f - 18.3f);
-            float shape = broad * .58f + medium * .29f + detail * .13f;
+            float broad = ValueNoise(x / 168f + 2.7f, y / 54f + 9.1f);
+            float medium = ValueNoise(x / 73f - 13.2f, y / 25f + 4.4f);
+            float detail = ValueNoise(x / 31f + 31.6f, y / 11f - 18.3f);
+            float wisps = ValueNoise(x / 13f - 7.2f, y / 6f + 21.3f);
+            float shape = broad * .43f + medium * .29f + detail * .18f + wisps * .10f;
 
-            float cloudBody = SmoothStep(.575f, .705f, shape);
-            float topFade = SmoothStep(.015f, .13f, fy);
-            float bottomFade = 1f - SmoothStep(.78f, .98f, fy);
-            float edgeFade = SmoothStep(.015f, .08f, fx) * (1f - SmoothStep(.92f, .99f, fx));
-            float alpha = cloudBody * topFade * bottomFade * edgeFade * .78f;
+            float cloudBody = SmoothStep(.585f, .795f, shape);
+            float topFade = SmoothStep(.005f, .11f, fy);
+            float bottomFade = 1f - SmoothStep(.75f, .995f, fy);
+            float edgeFade = SmoothStep(.005f, .07f, fx) * (1f - SmoothStep(.93f, .995f, fx));
+            float alpha = cloudBody * topFade * bottomFade * edgeFade * .36f;
 
-            if (alpha < .012f)
+            if (alpha < .008f)
             {
                 pixels[y * width + x] = Color.Transparent;
                 continue;
             }
 
-            float light = MathHelper.Clamp(.84f + shape * .27f - fy * .08f, .78f, 1f);
+            float light = MathHelper.Clamp(.80f + shape * .24f - fy * .11f, .76f, 1f);
             pixels[y * width + x] = new Color(
-                (byte)(244f * light),
-                (byte)(249f * light),
+                (byte)(243f * light),
+                (byte)(248f * light),
                 (byte)(253f * light),
-                (byte)(alpha * 192f));
+                (byte)(alpha * 255f));
         }
 
         var texture = new Texture2D(GraphicsDevice, width, height, false, SurfaceFormat.Color);
