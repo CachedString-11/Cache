@@ -42,7 +42,7 @@ internal sealed class HyperCraftGame : Game
     private readonly int[,] heights = new int[WorldSize, WorldSize];
     private readonly float[,] sunlight = new float[WorldSize, WorldSize];
     private const int AtlasTileSize = 16;
-    private const int AtlasColumns = 18;
+    private const int AtlasColumns = 20;
     private const int ChunkSize = 16;
     private const int ShadowMapSize = 1024;
     private readonly List<ChunkMesh> terrainChunks = new();
@@ -166,6 +166,8 @@ internal sealed class HyperCraftGame : Game
                 15 => TextureNoise(new Color(75, 81, 88), n, 24),       // roof shingles
                 16 => new Color(89, 164, 197, 255),                     // glass
                 17 => TextureNoise(new Color(108, 65, 37), n, 22),      // door
+                18 => TextureNoise(new Color(245, 174, 64), n, 18),     // lantern glow
+                19 => TextureNoise(new Color(61, 69, 76), n, 18),       // dark metal
                 _ => new Color(0, 0, 0, 0)
             };
 
@@ -207,6 +209,12 @@ internal sealed class HyperCraftGame : Game
                 color = new Color(214, 174, 82, 255);
             if (tile == 17 && (x == 4 || x == 10) && y % 5 == 0)
                 color = new Color(68, 42, 27, 255);
+            if (tile == 18 && (x <= 2 || x >= 13 || y <= 2 || y >= 13))
+                color = new Color(104, 76, 44, 255);
+            if (tile == 18 && x >= 6 && x <= 9 && y >= 6 && y <= 9)
+                color = new Color(255, 226, 132, 255);
+            if (tile == 19 && (x == 3 || x == 12 || y == 3 || y == 12))
+                color = new Color(35, 41, 47, 255);
             if (tile == 9)
             {
                 int dx = x - 8;
@@ -287,6 +295,8 @@ internal sealed class HyperCraftGame : Game
             14 => 15,
             15 => 16,
             16 => 17,
+            17 => 18,
+            18 => 19,
             9 => 7,
             _ => 3
         };
@@ -542,6 +552,11 @@ internal sealed class HyperCraftGame : Game
         for (int z = z0 + depth; z <= z0 + depth + 2; z++)
             blocks[x, floorY + 4, z] = 14;
 
+        // Lanterns frame the front door and porch.
+        blocks[x0 + 4, floorY + 3, z0 + depth - 1] = 17;
+        blocks[x0 + 3, floorY + 4, z0 + depth + 1] = 17;
+        blocks[x0 + 5, floorY + 4, z0 + depth + 1] = 17;
+
         // Low stone path leading from the porch toward the lake.
         for (int step = 0; step < 8; step++)
         {
@@ -554,6 +569,50 @@ internal sealed class HyperCraftGame : Game
                 if (blocks[x, y, z] != 4)
                     blocks[x, y, z] = 5;
             }
+        }
+
+        AddDock();
+    }
+
+    private void AddDock()
+    {
+        const int dockX0 = 92;
+        const int dockX1 = 101;
+        const int dockZ0 = 77;
+        const int dockZ1 = 83;
+        int deckY = WaterLevel + 1;
+
+        // Timber deck over the cove.
+        for (int x = dockX0; x <= dockX1; x++)
+        for (int z = dockZ0; z <= dockZ1; z++)
+            blocks[x, deckY, z] = 13;
+
+        // Support piles descend to the lake bed.
+        int[,] supports = { { dockX0, dockZ0 }, { dockX0, dockZ1 }, { dockX1, dockZ0 }, { dockX1, dockZ1 },
+                            { 96, dockZ0 }, { 96, dockZ1 }, { dockX0, 80 }, { dockX1, 80 } };
+        for (int i = 0; i < supports.GetLength(0); i++)
+        {
+            int x = supports[i, 0];
+            int z = supports[i, 1];
+            int bed = Math.Clamp(heights[x, z], 3, deckY - 1);
+            for (int y = bed; y < deckY; y++)
+                blocks[x, y, z] = 6;
+        }
+
+        // Raised mooring posts with warm lanterns.
+        foreach (var post in new[] { (X: dockX0, Z: dockZ0), (X: dockX0, Z: dockZ1),
+                                     (X: dockX1, Z: dockZ0), (X: dockX1, Z: dockZ1) })
+        {
+            blocks[post.X, deckY + 1, post.Z] = 6;
+            blocks[post.X, deckY + 2, post.Z] = 6;
+            blocks[post.X, deckY + 3, post.Z] = 17;
+        }
+
+        // Short timber rails at the back edge keep the dock visually framed.
+        for (int x = dockX0 + 2; x <= dockX1 - 2; x += 2)
+        {
+            blocks[x, deckY + 1, dockZ0] = 6;
+            blocks[x, deckY + 2, dockZ0] = 6;
         }
     }
 
