@@ -1,4 +1,4 @@
-name: Build HyperCraft for Windows
+name: Build and visually test HyperCraft for Windows
 
 on:
   push:
@@ -27,12 +27,65 @@ jobs:
         run: dotnet restore HyperCraft/HyperCraft.csproj
 
       - name: Publish single-file Windows executable
+        id: publish
         run: dotnet publish HyperCraft/HyperCraft.csproj -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true
 
-      - name: Upload HyperCraft.exe
+      - name: Launch game and capture rendered framebuffer
+        shell: pwsh
+        run: |
+          $outDir = Join-Path $env:GITHUB_WORKSPACE "test-output"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $exe = Join-Path $env:GITHUB_WORKSPACE "HyperCraft/bin/Release/net8.0-windows/win-x64/publish/HyperCraft.exe"
+          if (!(Test-Path $exe)) { throw "Published executable not found: $exe" }
+          $env:HYPERCRAFT_TEST_OUTPUT = $outDir
+          $process = Start-Process -FilePath $exe -ArgumentList @("--smoke-test") -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru
+          try {
+            if (!$process.WaitForExit(45000)) {
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+              throw "HyperCraft did not exit after the screenshot timeout."
+            }
+            $process.Refresh()
+            if ($process.ExitCode -ne 0) {
+              $log = Join-Path $outDir "HyperCraft-runtime.txt"
+              if (Test-Path $log) { Get-Content $log | Write-Host }
+              throw "HyperCraft exited with code $($process.ExitCode)."
+            }
+          }
+          finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+          }
+
+          $bmp = Join-Path $outDir "HyperCraft-smoke.bmp"
+          $log = Join-Path $outDir "HyperCraft-runtime.txt"
+          if (!(Test-Path $log)) { throw "The game did not produce a runtime diagnostic log." }
+          Get-Content $log | Write-Host
+          if (!(Test-Path $bmp)) { throw "The game did not capture a framebuffer image." }
+
+          $pixelLine = Get-Content $log | Where-Object { $_ -match '^non_background_pixels:' } | Select-Object -Last 1
+          $colorLine = Get-Content $log | Where-Object { $_ -match '^sampled_unique_colors:' } | Select-Object -Last 1
+          if (!$pixelLine -or $pixelLine -notmatch '^non_background_pixels:\s*(\d+)') { throw "No framebuffer pixel analysis was recorded." }
+          if (!$colorLine -or $colorLine -notmatch '^sampled_unique_colors:\s*(\d+)') { throw "No framebuffer color analysis was recorded." }
+          $nonBackground = [int]$Matches[1]
+          if ($colorLine -match '^sampled_unique_colors:\s*(\d+)') { $uniqueColors = [int]$Matches[1] }
+          Write-Host "Visual check: non-background pixels=$nonBackground; sampled colors=$uniqueColors"
+          if ($nonBackground -lt 10000 -or $uniqueColors -lt 20) {
+            throw "Framebuffer looks blank: expected terrain pixels, got $nonBackground changed pixels and $uniqueColors sampled colors."
+          }
+
+      - name: Upload Windows executable
+        if: steps.publish.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: HyperCraft-Windows-11-x64
           path: HyperCraft/bin/Release/net8.0-windows/win-x64/publish/HyperCraft.exe
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload screenshot and runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperCraft-Visual-Smoke-Test
+          path: test-output/
+          if-no-files-found: warn
           retention-days: 30
