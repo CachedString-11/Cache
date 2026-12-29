@@ -50,6 +50,7 @@ internal sealed class HyperCraftGame : Game
     private SpriteBatch? spriteBatch;
     private Texture2D? pixel;
     private Texture2D? blockAtlas;
+    private Texture2D? cloudTexture;
     private Effect? worldEffect;
     private VertexBuffer? waterBuffer;
     private int terrainPrimitiveCount;
@@ -123,6 +124,7 @@ internal sealed class HyperCraftGame : Game
         pixel = new Texture2D(GraphicsDevice, 1, 1);
         pixel.SetData([Color.White]);
         blockAtlas = CreateBlockAtlas();
+        cloudTexture = CreateCloudTexture();
 
         BuildWorld();
         BuildSunlightMap();
@@ -885,10 +887,77 @@ internal sealed class HyperCraftGame : Game
         DrawSunHalo(sunX, sunY, 46, new Color(255, 189, 120, 13));
         DrawSunHalo(sunX, sunY, 29, new Color(255, 204, 139, 26));
         DrawSunHalo(sunX, sunY, 13, new Color(255, 224, 167, 238));
-        DrawCloud((int)(width * .14f), (int)(height * .22f), .82f, new Color(230, 242, 250, 148));
-        DrawCloud((int)(width * .43f), (int)(height * .13f), .68f, new Color(238, 247, 252, 132));
-        DrawCloud((int)(width * .57f), (int)(height * .29f), .76f, new Color(231, 244, 251, 120));
         spriteBatch.End();
+
+        spriteBatch.Begin(
+            SpriteSortMode.Deferred,
+            BlendState.AlphaBlend,
+            SamplerState.LinearClamp,
+            DepthStencilState.None,
+            RasterizerState.CullNone);
+        if (cloudTexture != null)
+        {
+            int cloudHeight = (int)(height * .64f);
+            var cloudRect = new Rectangle(0, 0, width, cloudHeight);
+            spriteBatch.Draw(cloudTexture, cloudRect, new Color(255, 255, 255, 184));
+        }
+        spriteBatch.End();
+
+        spriteBatch.Begin(
+            SpriteSortMode.Deferred,
+            BlendState.AlphaBlend,
+            SamplerState.PointClamp,
+            DepthStencilState.None,
+            RasterizerState.CullNone);
+        spriteBatch.End();
+    }
+
+    private Texture2D CreateCloudTexture()
+    {
+        const int width = 512;
+        const int height = 256;
+        Color[] pixels = new Color[width * height];
+
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            float fx = x / (float)width;
+            float fy = y / (float)height;
+
+            float broad = ValueNoise(x / 92f + 2.7f, y / 27f + 9.1f);
+            float medium = ValueNoise(x / 39f - 13.2f, y / 13f + 4.4f);
+            float detail = ValueNoise(x / 17f + 31.6f, y / 7.5f - 18.3f);
+            float shape = broad * .58f + medium * .29f + detail * .13f;
+
+            float cloudBody = SmoothStep(.575f, .705f, shape);
+            float topFade = SmoothStep(.015f, .13f, fy);
+            float bottomFade = 1f - SmoothStep(.78f, .98f, fy);
+            float edgeFade = SmoothStep(.015f, .08f, fx) * (1f - SmoothStep(.92f, .99f, fx));
+            float alpha = cloudBody * topFade * bottomFade * edgeFade * .78f;
+
+            if (alpha < .012f)
+            {
+                pixels[y * width + x] = Color.Transparent;
+                continue;
+            }
+
+            float light = MathHelper.Clamp(.84f + shape * .27f - fy * .08f, .78f, 1f);
+            pixels[y * width + x] = new Color(
+                (byte)(244f * light),
+                (byte)(249f * light),
+                (byte)(253f * light),
+                (byte)(alpha * 192f));
+        }
+
+        var texture = new Texture2D(GraphicsDevice, width, height, false, SurfaceFormat.Color);
+        texture.SetData(pixels);
+        return texture;
+    }
+
+    private static float SmoothStep(float edge0, float edge1, float value)
+    {
+        float t = MathHelper.Clamp((value - edge0) / (edge1 - edge0), 0f, 1f);
+        return t * t * (3f - 2f * t);
     }
 
     private void DrawCloud(int x, int y, float scale, Color color)
@@ -1092,6 +1161,7 @@ internal sealed class HyperCraftGame : Game
         worldEffect?.Dispose();
         pixel?.Dispose();
         blockAtlas?.Dispose();
+        cloudTexture?.Dispose();
         spriteBatch?.Dispose();
         base.UnloadContent();
     }
