@@ -333,8 +333,8 @@ internal sealed class HyperCraftGame : GameWindow
         Matrix4 model=Matrix4.Identity;
         Matrix4 mvp=projection*view*model;
         GL.UseProgram(shader);
-        GL.UniformMatrix4(GL.GetUniformLocation(shader,"uMVP"),true,ref mvp);
-        GL.UniformMatrix4(GL.GetUniformLocation(shader,"uModel"),true,ref model);
+        GL.UniformMatrix4(GL.GetUniformLocation(shader,"uMVP"),false,ref mvp);
+        GL.UniformMatrix4(GL.GetUniformLocation(shader,"uModel"),false,ref model);
         GL.Uniform3(GL.GetUniformLocation(shader,"uLightDir"),new Vector3(-.4f,-1f,-.25f));
         GL.Uniform1(GL.GetUniformLocation(shader,"uTime"),(float)elapsed);
         GL.BindVertexArray(vao);
