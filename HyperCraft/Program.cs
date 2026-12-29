@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -103,11 +104,13 @@ internal sealed class HyperCraftGame : Game
 
     protected override void LoadContent()
     {
-        string effectPath = Path.Combine(AppContext.BaseDirectory, "Assets", "World.mgfxo");
-        if (!File.Exists(effectPath))
-            throw new FileNotFoundException("Compiled HLSL effect is missing. Build Assets/World.fx with MGFXC.", effectPath);
-
-        worldEffect = new Effect(GraphicsDevice, File.ReadAllBytes(effectPath));
+        using Stream? effectStream = Assembly.GetExecutingAssembly()
+            .GetManifestResourceStream("HyperCraft.Assets.World.mgfxo");
+        if (effectStream == null)
+            throw new FileNotFoundException("Embedded HLSL effect is missing. Compile Assets/World.fx with MGFXC before building.");
+        using var effectBytes = new MemoryStream();
+        effectStream.CopyTo(effectBytes);
+        worldEffect = new Effect(GraphicsDevice, effectBytes.ToArray());
         spriteBatch = new SpriteBatch(GraphicsDevice);
         pixel = new Texture2D(GraphicsDevice, 1, 1);
         pixel.SetData([Color.White]);
@@ -633,7 +636,7 @@ internal sealed class HyperCraftGame : Game
         ['0']="111101101101111", ['1']="010110010010111", ['2']="110001010100111",
         ['3']="110001010001110", ['4']="101101111001001", ['5']="111100110001110",
         ['6']="011100110101010", ['7']="111001010010010", ['8']="010101010101010",
-        ['9']="010101011001110", ['0']="111101101101111",
+        ['9']="010101011001110",
         [' '] = "000000000000000", ['/']="001001010100100", ['-']="000000111000000",
         [':']="000010000010000", ['.']="000000000000010"
     };
