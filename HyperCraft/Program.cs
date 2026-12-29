@@ -621,6 +621,14 @@ internal sealed class HyperCraftGame : Game
             DrawRect(0, y0, width, y1 - y0, band);
         }
 
+        spriteBatch.End();
+
+        spriteBatch.Begin(
+            SpriteSortMode.Deferred,
+            BlendState.AlphaBlend,
+            SamplerState.PointClamp,
+            DepthStencilState.None,
+            RasterizerState.CullNone);
         int sunX = (int)(width * .77f);
         int sunY = (int)(height * .19f);
         DrawSunHalo(sunX, sunY, 46, new Color(255, 225, 174, 20));
