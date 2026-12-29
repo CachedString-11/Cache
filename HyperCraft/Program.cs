@@ -226,7 +226,7 @@ internal sealed class HyperCraftGame : Game
                 float rayHeight = baseY + step * .86f;
                 if (heights[sx, sz] > rayHeight)
                 {
-                    visibility = .57f;
+                    visibility = .82f;
                     break;
                 }
 
@@ -234,7 +234,7 @@ internal sealed class HyperCraftGame : Game
                 int treeY = Math.Min(WorldHeight - 1, (int)rayHeight);
                 if (treeY < WorldHeight - 1 && blocks[sx, treeY, sz] == 7)
                 {
-                    visibility = .72f;
+                    visibility = .92f;
                     break;
                 }
             }
@@ -497,21 +497,9 @@ internal sealed class HyperCraftGame : Game
 
     private static Color ColorFor(byte type, Vector3 normal)
     {
-        return type switch
-        {
-            1 when normal.Y > .5f => new Color(82, 151, 55),
-            1 => new Color(119, 88, 54),
-            2 => new Color(125, 87, 58),
-            3 => new Color(112, 119, 126),
-            5 => new Color(210, 184, 121),
-            6 => new Color(119, 76, 42),
-            7 => new Color(43, 103, 50),
-            8 => new Color(126, 129, 128),
-            9 when normal.Y > .5f => new Color(240, 246, 250),
-            9 => new Color(198, 216, 228),
-            10 => new Color(58, 112, 54),
-            _ => Color.White
-        };
+        // The atlas is the material albedo. Vertex color now carries lighting only,
+        // avoiding the old double multiplication that made every material too dark.
+        return Color.White;
     }
 
     private static Color Tint(Color color, float amount) =>
@@ -623,7 +611,7 @@ internal sealed class HyperCraftGame : Game
             ? 3
             : (sideA ? 1 : 0) + (sideB ? 1 : 0) + (cornerSolid ? 1 : 0);
 
-        return 1f - occlusion * .105f;
+        return 1f - occlusion * .075f;
     }
 
     private bool IsSolid(int x, int y, int z) =>
