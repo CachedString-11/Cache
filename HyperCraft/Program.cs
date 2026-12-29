@@ -1257,7 +1257,7 @@ internal sealed class HyperCraftGame : Game
         }
 
         float groundEye = WalkEyeHeight(camera.X, camera.Z);
-        bool grounded = camera.Y <= groundEye + .025f;
+        bool grounded = camera.Y <= groundEye + .025f && verticalVelocity <= 0f;
         if (grounded)
         {
             camera.Y = groundEye;
@@ -1265,7 +1265,10 @@ internal sealed class HyperCraftGame : Game
             if (Pressed(keyboard, previousKeyboard, Keys.Space))
                 verticalVelocity = 8.4f;
         }
-        else
+
+        // Apply the jump impulse on the same frame it is pressed, or it would be
+        // cleared by the grounded check on the next update.
+        if (!grounded || verticalVelocity > 0f)
         {
             verticalVelocity -= 23f * dt;
             camera.Y += verticalVelocity * dt;
