@@ -42,7 +42,7 @@ internal sealed class HyperCraftGame : Game
     private readonly int[,] heights = new int[WorldSize, WorldSize];
     private readonly float[,] sunlight = new float[WorldSize, WorldSize];
     private const int AtlasTileSize = 16;
-    private const int AtlasColumns = 14;
+    private const int AtlasColumns = 18;
     private const int ChunkSize = 16;
     private const int ShadowMapSize = 1024;
     private readonly List<ChunkMesh> terrainChunks = new();
@@ -162,6 +162,10 @@ internal sealed class HyperCraftGame : Game
                 9 => TextureNoise(new Color(150, 107, 61), n, 22),      // log end
                 12 => TextureNoise(new Color(42, 91, 47), n, 40),       // pine needles
                 13 => TextureNoise(new Color(224, 220, 195), n, 18),    // birch bark
+                14 => TextureNoise(new Color(157, 109, 63), n, 28),     // wood planks
+                15 => TextureNoise(new Color(75, 81, 88), n, 24),       // roof shingles
+                16 => new Color(89, 164, 197, 255),                     // glass
+                17 => TextureNoise(new Color(108, 65, 37), n, 22),      // door
                 _ => new Color(0, 0, 0, 0)
             };
 
@@ -193,6 +197,16 @@ internal sealed class HyperCraftGame : Game
                 color = TextureNoise(new Color(28, 76, 39), n, 17);
             if (tile == 13 && x % 5 == 0)
                 color = new Color(67, 61, 48);
+            if (tile == 14 && (y % 5 == 0 || (x + y * 3) % 13 == 0))
+                color = TextureNoise(new Color(105, 68, 40), n, 12);
+            if (tile == 15 && (y % 4 == 0 || (x + y) % 11 == 0))
+                color = new Color(42, 49, 57);
+            if (tile == 16 && (x == 3 || x == 4) && y < 12)
+                color = new Color(205, 235, 244, 255);
+            if (tile == 17 && (x == 11 && y > 7 && y < 10))
+                color = new Color(214, 174, 82, 255);
+            if (tile == 17 && (x == 4 || x == 10) && y % 5 == 0)
+                color = new Color(68, 42, 27, 255);
             if (tile == 9)
             {
                 int dx = x - 8;
@@ -269,6 +283,10 @@ internal sealed class HyperCraftGame : Game
             8 => 8,
             11 => 13,
             12 => 12,
+            13 => 14,
+            14 => 15,
+            15 => 16,
+            16 => 17,
             9 => 7,
             _ => 3
         };
@@ -408,6 +426,133 @@ internal sealed class HyperCraftGame : Game
                 blocks[px, surfaceY, pz] = 8;
                 if (dx == 0 && dz == 0)
                     blocks[px, surfaceY - 1, pz] = 8;
+            }
+        }
+
+        AddCabin();
+    }
+
+    private void AddCabin()
+    {
+        const int x0 = 104;
+        const int z0 = 86;
+        const int width = 9;
+        const int depth = 9;
+
+        int sum = 0;
+        for (int x = x0; x < x0 + width; x++)
+        for (int z = z0; z < z0 + depth; z++)
+            sum += heights[x, z];
+
+        int floorY = Math.Clamp(sum / (width * depth) + 1, 8, WorldHeight - 12);
+
+        // Flatten a small lakeside pad and lay a solid stone foundation.
+        for (int x = x0; x < x0 + width; x++)
+        for (int z = z0; z < z0 + depth; z++)
+        {
+            int oldHeight = heights[x, z];
+            if (oldHeight < floorY - 1)
+            {
+                for (int y = oldHeight + 1; y < floorY; y++)
+                    blocks[x, y, z] = 3;
+            }
+
+            for (int y = floorY; y < WorldHeight; y++)
+                blocks[x, y, z] = 0;
+
+            blocks[x, floorY - 1, z] = 3;
+            blocks[x, floorY, z] = 13;
+            heights[x, z] = floorY;
+        }
+
+        int wallTop = floorY + 4;
+        // Timber-frame walls.
+        for (int y = floorY + 1; y <= wallTop; y++)
+        {
+            for (int i = 0; i < width; i++)
+            {
+                foreach (var pos in new[]
+                {
+                    (X: x0 + i, Z: z0),
+                    (X: x0 + i, Z: z0 + depth - 1),
+                    (X: x0, Z: z0 + i),
+                    (X: x0 + width - 1, Z: z0 + i)
+                })
+                {
+                    int ox = pos.X - x0;
+                    int oz = pos.Z - z0;
+                    bool corner = (ox == 0 || ox == width - 1) && (oz == 0 || oz == depth - 1);
+                    bool frontDoor = oz == depth - 1 && ox == 4 && y <= floorY + 2;
+                    bool frontWindow = oz == depth - 1 && (ox == 2 || ox == 6) && y >= floorY + 2;
+                    bool rearWindow = oz == 0 && ox == 4 && y >= floorY + 2;
+                    bool sideWindow = (ox == 0 || ox == width - 1) &&
+                                      (oz == 2 || oz == 6) && y >= floorY + 2;
+
+                    if (frontDoor)
+                        blocks[pos.X, y, pos.Z] = 16;
+                    else if (frontWindow || rearWindow || sideWindow)
+                        blocks[pos.X, y, pos.Z] = 15;
+                    else
+                        blocks[pos.X, y, pos.Z] = corner ? (byte)6 : (byte)13;
+                }
+            }
+        }
+
+        // Triangular gable ends.
+        for (int rise = 0; rise <= 3; rise++)
+        for (int z = z0 + 4 - rise; z <= z0 + 4 + rise; z++)
+        {
+            int y = wallTop + 1 + rise;
+            blocks[x0, y, z] = 13;
+            blocks[x0 + width - 1, y, z] = 13;
+        }
+
+        // A pitched roof with overhang and a central ridge.
+        int roofBase = wallTop + 1;
+        for (int rise = 0; rise <= 4; rise++)
+        {
+            int y = roofBase + rise;
+            int zNear = z0 - 1 + rise;
+            int zFar = z0 + depth - rise;
+            for (int x = x0 - 1; x <= x0 + width; x++)
+            {
+                blocks[x, y, zNear] = 14;
+                blocks[x, y, zFar] = 14;
+            }
+        }
+
+        // Small stone chimney on the rear roof slope.
+        int chimneyX = x0 + 7;
+        int chimneyZ = z0 + 1;
+        for (int y = roofBase + 1; y <= roofBase + 5; y++)
+            blocks[chimneyX, y, chimneyZ] = 3;
+
+        // Porch and two support posts on the player's approach side.
+        for (int x = x0 + 3; x <= x0 + 5; x++)
+        for (int z = z0 + depth; z <= z0 + depth + 2; z++)
+            blocks[x, floorY, z] = 13;
+
+        for (int y = floorY + 1; y <= floorY + 3; y++)
+        {
+            blocks[x0 + 3, y, z0 + depth + 1] = 6;
+            blocks[x0 + 5, y, z0 + depth + 1] = 6;
+        }
+
+        for (int x = x0 + 2; x <= x0 + 6; x++)
+        for (int z = z0 + depth; z <= z0 + depth + 2; z++)
+            blocks[x, floorY + 4, z] = 14;
+
+        // Low stone path leading from the porch toward the lake.
+        for (int step = 0; step < 8; step++)
+        {
+            int z = z0 + depth + 3 + step;
+            int centerX = (int)MathF.Round(x0 + 4 - step * .35f);
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                int x = centerX + dx;
+                int y = heights[x, z];
+                if (blocks[x, y, z] != 4)
+                    blocks[x, y, z] = 5;
             }
         }
     }
