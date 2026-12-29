@@ -1303,9 +1303,7 @@ internal sealed class HyperCraftGame : Game
                 writer.Write(lightingIndex);
             }
 
-            if (File.Exists(path))
-                File.Delete(path);
-            File.Move(temporary, path);
+            File.Move(temporary, path, true);
             worldDirty = false;
             statusMessage = "WORLD SAVED";
             statusMessageTimer = 3f;
@@ -1328,32 +1326,76 @@ internal sealed class HyperCraftGame : Game
 
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var reader = new BinaryReader(stream);
+            // Read and validate into temporary arrays first. A truncated or damaged
+            // save must never partially overwrite the freshly generated world.
+            byte[,,] loadedBlocks = new byte[WorldSize, WorldHeight, WorldSize];
+            int[,] loadedHeights = new int[WorldSize, WorldSize];
+            Vector3 loadedCamera;
+            float loadedYaw;
+            float loadedPitch;
+            int loadedSelectedBlock;
+            int loadedLightingIndex;
 
-            if (reader.ReadString() != "HYPERCRAFT_WORLD" ||
-                reader.ReadInt32() != 1 ||
-                reader.ReadInt32() != WorldSize ||
-                reader.ReadInt32() != WorldHeight)
-                return false;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var reader = new BinaryReader(stream))
+            {
+                if (reader.ReadString() != "HYPERCRAFT_WORLD" ||
+                    reader.ReadInt32() != 1 ||
+                    reader.ReadInt32() != WorldSize ||
+                    reader.ReadInt32() != WorldHeight)
+                    return false;
+
+                for (int x = 0; x < WorldSize; x++)
+                for (int y = 0; y < WorldHeight; y++)
+                for (int z = 0; z < WorldSize; z++)
+                {
+                    byte value = reader.ReadByte();
+                    if (value > 20)
+                        return false;
+                    loadedBlocks[x, y, z] = value;
+                }
+
+                for (int x = 0; x < WorldSize; x++)
+                for (int z = 0; z < WorldSize; z++)
+                {
+                    int value = reader.ReadInt32();
+                    if (value < 0 || value >= WorldHeight)
+                        return false;
+                    loadedHeights[x, z] = value;
+                }
+
+                loadedCamera = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                loadedYaw = reader.ReadSingle();
+                loadedPitch = reader.ReadSingle();
+                loadedSelectedBlock = reader.ReadInt32();
+                loadedLightingIndex = reader.ReadInt32();
+
+                if (stream.Position != stream.Length ||
+                    !float.IsFinite(loadedCamera.X) ||
+                    !float.IsFinite(loadedCamera.Y) ||
+                    !float.IsFinite(loadedCamera.Z) ||
+                    !float.IsFinite(loadedYaw) ||
+                    !float.IsFinite(loadedPitch))
+                    return false;
+            }
 
             for (int x = 0; x < WorldSize; x++)
             for (int y = 0; y < WorldHeight; y++)
             for (int z = 0; z < WorldSize; z++)
-                blocks[x, y, z] = reader.ReadByte();
+                blocks[x, y, z] = loadedBlocks[x, y, z];
 
             for (int x = 0; x < WorldSize; x++)
             for (int z = 0; z < WorldSize; z++)
-                heights[x, z] = reader.ReadInt32();
+                heights[x, z] = loadedHeights[x, z];
 
-            camera = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
-            yaw = reader.ReadSingle();
-            pitch = Math.Clamp(reader.ReadSingle(), -82f, 82f);
-            selectedBlock = Math.Clamp(reader.ReadInt32(), 1, 6);
-            lightingIndex = Math.Clamp(reader.ReadInt32(), 0, LightingProfiles.Length - 1);
-            camera.X = Math.Clamp(camera.X, 1f, WorldSize - 1f);
-            camera.Y = Math.Clamp(camera.Y, 2f, WorldHeight - 1f);
-            camera.Z = Math.Clamp(camera.Z, 1f, WorldSize - 1f);
+            camera = new Vector3(
+                Math.Clamp(loadedCamera.X, 1f, WorldSize - 1f),
+                Math.Clamp(loadedCamera.Y, 2f, WorldHeight - 1f),
+                Math.Clamp(loadedCamera.Z, 1f, WorldSize - 1f));
+            yaw = loadedYaw;
+            pitch = Math.Clamp(loadedPitch, -82f, 82f);
+            selectedBlock = Math.Clamp(loadedSelectedBlock, 1, 6);
+            lightingIndex = Math.Clamp(loadedLightingIndex, 0, LightingProfiles.Length - 1);
             worldDirty = false;
             return true;
         }
@@ -1361,9 +1403,12 @@ internal sealed class HyperCraftGame : Game
         {
             statusMessage = "SAVE FILE INVALID";
             statusMessageTimer = 4f;
-            if (!SmokeTest)
+            try
+            {
                 File.AppendAllText(Path.Combine(Path.GetTempPath(), "HyperCraft-errors.log"),
                     DateTime.UtcNow.ToString("O") + " LOAD: " + ex + Environment.NewLine);
+            }
+            catch { }
             return false;
         }
     }
