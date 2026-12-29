@@ -648,20 +648,32 @@ internal sealed class HyperCraftGame : Game
         DrawSunHalo(sunX, sunY, 46, new Color(255, 189, 120, 13));
         DrawSunHalo(sunX, sunY, 29, new Color(255, 204, 139, 26));
         DrawSunHalo(sunX, sunY, 13, new Color(255, 224, 167, 238));
-        DrawCloud((int)(width * .14f), (int)(height * .22f), 1.0f, new Color(244, 249, 251, 72));
-        DrawCloud((int)(width * .43f), (int)(height * .13f), .78f, new Color(243, 248, 251, 66));
-        DrawCloud((int)(width * .57f), (int)(height * .29f), .92f, new Color(244, 249, 252, 58));
+        DrawCloud((int)(width * .14f), (int)(height * .22f), .82f, new Color(230, 242, 250, 148));
+        DrawCloud((int)(width * .43f), (int)(height * .13f), .68f, new Color(238, 247, 252, 132));
+        DrawCloud((int)(width * .57f), (int)(height * .29f), .76f, new Color(231, 244, 251, 120));
         spriteBatch.End();
     }
 
     private void DrawCloud(int x, int y, float scale, Color color)
     {
         int s = Math.Max(1, (int)MathF.Round(scale * 10f));
-        DrawRect(x + s * 3, y + s, s * 5, s * 2, color);
-        DrawRect(x + s * 8, y, s * 7, s * 3, color);
-        DrawRect(x + s * 14, y + s, s * 6, s * 2, color);
-        DrawRect(x, y + s * 3, s * 22, s * 2, color);
-        DrawRect(x + s * 4, y + s * 5, s * 15, s, new Color(color.R, color.G, color.B, (byte)(color.A * .55f)));
+
+        // Pixel-stepped cumulus silhouette with a shaded underside and bright upper lobes.
+        int[] left = [12, 7, 3, 0, 1, 5, 10];
+        int[] width = [7, 17, 25, 29, 27, 21, 13];
+        for (int row = 0; row < left.Length; row++)
+        {
+            byte alpha = row >= 5 ? (byte)(color.A * .78f) : color.A;
+            Color rowColor = new(color.R, color.G, color.B, alpha);
+            DrawRect(x + left[row] * s, y + row * s, width[row] * s, s + 1, rowColor);
+        }
+
+        Color highlight = new(255, 255, 255, (byte)Math.Min(220, color.A + 45));
+        DrawRect(x + 8 * s, y + 2 * s, 7 * s, s, highlight);
+        DrawRect(x + 18 * s, y + 3 * s, 6 * s, s, highlight);
+
+        Color underside = new(147, 177, 199, (byte)(color.A * .48f));
+        DrawRect(x + 7 * s, y + 6 * s, 17 * s, s, underside);
     }
 
     private void DrawSunHalo(int centerX, int centerY, int radius, Color color)
