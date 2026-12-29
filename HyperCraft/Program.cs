@@ -572,6 +572,60 @@ internal sealed class HyperCraftGame : Game
         }
 
         AddDock();
+        AddDockWalkway(floorY);
+    }
+
+    private void AddDockWalkway(int cabinFloorY)
+    {
+        const int startX = 100;
+        const int startZ = 82;
+        const int endX = 108;
+        const int endZ = 100;
+        int startY = WaterLevel + 1;
+        int endY = cabinFloorY + 1;
+        const int segments = 20;
+
+        for (int step = 0; step <= segments; step++)
+        {
+            float t = step / (float)segments;
+            float eased = t * t * (3f - 2f * t);
+            int centerX = (int)MathF.Round(MathHelper.Lerp(startX, endX, t));
+            int centerZ = (int)MathF.Round(MathHelper.Lerp(startZ, endZ, t));
+            int deckY = (int)MathF.Round(MathHelper.Lerp(startY, endY, eased));
+
+            // Two-block-wide boardwalk follows the cove diagonally into the porch path.
+            for (int width = 0; width < 2; width++)
+            {
+                int x = Math.Clamp(centerX + width, 1, WorldSize - 2);
+                int z = Math.Clamp(centerZ, 1, WorldSize - 2);
+
+                for (int y = deckY; y < Math.Min(WorldHeight, deckY + 4); y++)
+                    blocks[x, y, z] = 0;
+                blocks[x, deckY, z] = 13;
+
+                if (step % 3 == 0 && heights[x, z] < deckY - 1)
+                {
+                    for (int y = heights[x, z] + 1; y < deckY; y++)
+                        blocks[x, y, z] = 6;
+                }
+            }
+
+            // Short rails keep the boardwalk legible against the water.
+            if (step % 4 == 0 && step > 1 && step < segments - 1)
+            {
+                int railX = Math.Clamp(centerX - 1, 1, WorldSize - 2);
+                int railZ = Math.Clamp(centerZ, 1, WorldSize - 2);
+                blocks[railX, deckY + 1, railZ] = 6;
+                blocks[railX, deckY + 2, railZ] = 6;
+                blocks[railX + 2, deckY + 1, railZ] = 6;
+                blocks[railX + 2, deckY + 2, railZ] = 6;
+                if (step == 4 || step == 16)
+                {
+                    blocks[railX, deckY + 3, railZ] = 17;
+                    blocks[railX + 2, deckY + 3, railZ] = 17;
+                }
+            }
+        }
     }
 
     private void AddDock()
