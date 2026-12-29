@@ -150,10 +150,11 @@ internal sealed class HyperCraftGame : Game
             heights[x, z] = h;
 
             bool beach = lakeDistance >= lakeRadius - 2.0f && lakeDistance <= lakeRadius + 2.5f;
+            byte surfaceType = h >= 34 ? (byte)9 : h >= 28 ? (byte)3 : beach ? (byte)5 : (byte)1;
             for (int y = 0; y <= h; y++)
             {
                 if (y == h)
-                    blocks[x, y, z] = (byte)(beach ? 5 : 1);
+                    blocks[x, y, z] = surfaceType;
                 else if (y >= h - 3)
                     blocks[x, y, z] = 2;
                 else
@@ -171,7 +172,7 @@ internal sealed class HyperCraftGame : Game
             float roll = Hash01(x * 11 + 3, z * 7 + 19);
             float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
             bool spawnClearing = x >= 60 && x <= 100 && z >= 92 && z <= WorldSize - 4;
-            if (roll < .70f || lakeDistance < lakeRadius + 4f || heights[x, z] < 11 || spawnClearing)
+            if (roll < .70f || lakeDistance < lakeRadius + 4f || heights[x, z] < 11 || heights[x, z] > 26 || spawnClearing)
                 continue;
 
             AddTree(x, heights[x, z] + 1, z, 5 + (int)(Hash01(x, z) * 3));
@@ -218,7 +219,7 @@ internal sealed class HyperCraftGame : Game
             if (px < 1 || px >= WorldSize - 1 || py < 1 || py >= WorldHeight - 1 || pz < 1 || pz >= WorldSize - 1)
                 continue;
             if (blocks[px, py, pz] == 0 && Hash01(px * 3 + 71, pz * 5 + py) > .10f)
-                blocks[px, py, pz] = 7;
+                blocks[px, py, pz] = Hash01(px * 7 + py, pz * 11 + 3) < .22f ? (byte)10 : (byte)7;
         }
     }
 
@@ -317,6 +318,8 @@ internal sealed class HyperCraftGame : Game
             6 => new Color(119, 76, 42),
             7 => new Color(43, 103, 50),
             8 => new Color(126, 129, 128),
+            9 => new Color(223, 234, 240),
+            10 => new Color(58, 112, 54),
             _ => Color.White
         };
     }
@@ -605,8 +608,8 @@ internal sealed class HyperCraftGame : Game
             DepthStencilState.None,
             RasterizerState.CullNone);
 
-        Color top = new(36, 75, 122);
-        Color horizon = new(135, 190, 219);
+        Color top = new(57, 111, 171);
+        Color horizon = new(164, 205, 225);
         const int bands = 56;
         for (int i = 0; i < bands; i++)
         {
@@ -631,10 +634,23 @@ internal sealed class HyperCraftGame : Game
             RasterizerState.CullNone);
         int sunX = (int)(width * .77f);
         int sunY = (int)(height * .19f);
-        DrawSunHalo(sunX, sunY, 46, new Color(255, 225, 174, 20));
-        DrawSunHalo(sunX, sunY, 34, new Color(255, 231, 190, 34));
-        DrawSunHalo(sunX, sunY, 21, new Color(255, 235, 202, 245));
+        DrawSunHalo(sunX, sunY, 58, new Color(255, 226, 176, 18));
+        DrawSunHalo(sunX, sunY, 39, new Color(255, 228, 177, 34));
+        DrawSunHalo(sunX, sunY, 16, new Color(255, 221, 159, 245));
+        DrawCloud((int)(width * .14f), (int)(height * .22f), 1.0f, new Color(244, 249, 251, 72));
+        DrawCloud((int)(width * .43f), (int)(height * .13f), .78f, new Color(243, 248, 251, 66));
+        DrawCloud((int)(width * .57f), (int)(height * .29f), .92f, new Color(244, 249, 252, 58));
         spriteBatch.End();
+    }
+
+    private void DrawCloud(int x, int y, float scale, Color color)
+    {
+        int s = Math.Max(1, (int)MathF.Round(scale * 10f));
+        DrawRect(x + s * 3, y + s, s * 5, s * 2, color);
+        DrawRect(x + s * 8, y, s * 7, s * 3, color);
+        DrawRect(x + s * 14, y + s, s * 6, s * 2, color);
+        DrawRect(x, y + s * 3, s * 22, s * 2, color);
+        DrawRect(x + s * 4, y + s * 5, s * 15, s, new Color(color.R, color.G, color.B, (byte)(color.A * .55f)));
     }
 
     private void DrawSunHalo(int centerX, int centerY, int radius, Color color)
