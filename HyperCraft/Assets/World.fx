@@ -1,0 +1,114 @@
+#if OPENGL
+    #define VS_SHADERMODEL vs_3_0
+    #define PS_SHADERMODEL ps_3_0
+#else
+    #define VS_SHADERMODEL vs_4_0
+    #define PS_SHADERMODEL ps_4_0
+#endif
+
+float4x4 WorldViewProjection;
+float4x4 World;
+float3 CameraPosition;
+float3 SunDirection;
+float3 FogColor;
+float Time;
+float WaterMode;
+
+struct VSInput
+{
+    float4 Position : POSITION0;
+    float4 Color : COLOR0;
+    float3 Normal : NORMAL0;
+};
+
+struct PSInput
+{
+    float4 Position : POSITION0;
+    float4 Color : COLOR0;
+    float3 Normal : TEXCOORD0;
+    float3 WorldPosition : TEXCOORD1;
+};
+
+PSInput VSMain(VSInput input)
+{
+    PSInput output;
+    float3 position = input.Position.xyz;
+    float3 normal = input.Normal;
+
+    if (WaterMode > 0.5)
+    {
+        float waveA = position.x * 0.19 + Time * 1.15;
+        float waveB = position.z * 0.16 - Time * 0.82;
+        position.y += sin(waveA) * 0.10 + cos(waveB) * 0.08;
+        normal = normalize(float3(
+            -cos(waveA) * 0.019,
+            1.0,
+            sin(waveB) * 0.013));
+    }
+
+    float4 worldPosition = mul(float4(position, 1.0), World);
+    output.Position = mul(float4(position, 1.0), WorldViewProjection);
+    output.WorldPosition = worldPosition.xyz;
+    output.Normal = normalize(mul(normal, (float3x3)World));
+    output.Color = input.Color;
+    return output;
+}
+
+float3 ToneMap(float3 color)
+{
+    // ACES fitted curve: protects bright highlights without washing out midtones.
+    return saturate((color * (2.51 * color + 0.03)) /
+                    (color * (2.43 * color + 0.59) + 0.14));
+}
+
+float4 PSMain(PSInput input) : COLOR0
+{
+    float3 normal = normalize(input.Normal);
+    float3 viewDirection = normalize(CameraPosition - input.WorldPosition);
+    float3 lightDirection = normalize(-SunDirection);
+    float nDotL = saturate(dot(normal, lightDirection));
+
+    float hemisphere = saturate(normal.y * 0.5 + 0.5);
+    float3 ambient = lerp(float3(0.16, 0.19, 0.23),
+                          float3(0.40, 0.48, 0.54), hemisphere);
+    float3 direct = float3(1.0, 0.91, 0.76) * (nDotL * 1.18);
+    float3 albedo = pow(max(input.Color.rgb, 0.001), 2.2);
+    float3 lit = albedo * (ambient + direct);
+
+    float distanceToCamera = distance(CameraPosition, input.WorldPosition);
+    float fog = smoothstep(145.0, 285.0, distanceToCamera);
+    float3 fogColorLinear = pow(max(FogColor, 0.001), 2.2);
+
+    float alpha = 1.0;
+    if (WaterMode > 0.5)
+    {
+        float fresnel = pow(1.0 - saturate(dot(normal, viewDirection)), 5.0);
+        float3 halfVector = normalize(lightDirection + viewDirection);
+        float specular = pow(saturate(dot(normal, halfVector)), 72.0);
+        float3 deepWater = float3(0.018, 0.19, 0.30);
+        float3 shallowWater = float3(0.045, 0.39, 0.53);
+        lit = lerp(deepWater, shallowWater, saturate(nDotL * 0.65 + 0.28));
+        lit += fresnel * float3(0.27, 0.46, 0.58);
+        lit += specular * float3(1.0, 0.91, 0.72) * 0.9;
+        alpha = 0.84;
+    }
+    else
+    {
+        float backlight = pow(saturate(dot(-normal, lightDirection)), 2.0) * 0.05;
+        lit += albedo * backlight;
+    }
+
+    lit = lerp(lit, fogColorLinear, fog * 0.78);
+    float3 mapped = ToneMap(lit * 1.12);
+    float3 gammaCorrected = pow(max(mapped, 0.001), 1.0 / 2.2);
+    return float4(gammaCorrected, alpha);
+}
+
+technique HyperCraft
+{
+    pass P0
+    {
+        VertexShader = compile VS_SHADERMODEL VSMain();
+        PixelShader = compile PS_SHADERMODEL PSMain();
+    }
+}
