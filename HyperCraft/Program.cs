@@ -101,8 +101,7 @@ internal sealed class HyperCraftGame : GameWindow
         CursorState = CursorState.Grabbed;
         GL.ClearColor(0.53f, 0.72f, 0.88f, 1f);
         GL.Enable(EnableCap.DepthTest);
-        GL.Enable(EnableCap.CullFace);
-        GL.CullFace(TriangleFace.Back);
+        GL.Disable(EnableCap.CullFace);
         GL.Enable(EnableCap.Multisample);
         GL.Enable(EnableCap.FramebufferSrgb);
         BuildWorld();
