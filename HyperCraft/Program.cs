@@ -8,24 +8,37 @@ namespace HyperCraft;
 
 internal static class Program
 {
-    private static void Main()
+    private static void Main(string[] args)
     {
-        var native = new NativeWindowSettings
+        HyperCraftGame.SmokeTest = args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase);
+        try
         {
-            ClientSize = new Vector2i(1440, 900),
-            Title = "HyperCraft",
-            APIVersion = new Version(3, 3),
-            Profile = ContextProfile.Core,
-            Flags = ContextFlags.ForwardCompatible,
-            WindowState = WindowState.Normal
-        };
-        using var game = new HyperCraftGame(GameWindowSettings.Default, native);
-        game.Run();
+            var native = new NativeWindowSettings
+            {
+                ClientSize = new Vector2i(1440, 900),
+                Title = "HyperCraft",
+                APIVersion = new Version(3, 3),
+                Profile = ContextProfile.Core,
+                Flags = ContextFlags.ForwardCompatible,
+                WindowState = WindowState.Normal
+            };
+            using var game = new HyperCraftGame(GameWindowSettings.Default, native);
+            game.Run();
+        }
+        catch (Exception ex)
+        {
+            string output = Environment.GetEnvironmentVariable("HYPERCRAFT_TEST_OUTPUT") ?? Environment.CurrentDirectory;
+            Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(output, "HyperCraft-runtime.txt"), "FATAL:\n" + ex);
+            Environment.ExitCode = 1;
+        }
     }
 }
 
 internal sealed class HyperCraftGame : GameWindow
 {
+    public static bool SmokeTest { get; set; }
+    private bool smokeScreenshotTaken;
     private const int WorldX = 64, WorldZ = 64, WorldY = 48;
     private readonly byte[,,] blocks = new byte[WorldX, WorldY, WorldZ];
     private readonly Random random = new(90210);
@@ -326,7 +339,80 @@ internal sealed class HyperCraftGame : GameWindow
         GL.Uniform1(GL.GetUniformLocation(shader,"uTime"),(float)elapsed);
         GL.BindVertexArray(vao);
         GL.DrawArrays(PrimitiveType.Triangles,0,vertexCount);
+        if (SmokeTest && !smokeScreenshotTaken && elapsed >= 3.0)
+        {
+            smokeScreenshotTaken = true;
+            CaptureSmokeFrame();
+        }
         SwapBuffers();
+        if (SmokeTest && smokeScreenshotTaken) Close();
+    }
+
+    private void WriteSmokeLog(string message)
+    {
+        string output = Environment.GetEnvironmentVariable("HYPERCRAFT_TEST_OUTPUT") ?? Environment.CurrentDirectory;
+        Directory.CreateDirectory(output);
+        File.AppendAllText(Path.Combine(output, "HyperCraft-runtime.txt"), message + Environment.NewLine);
+    }
+
+    private void CaptureSmokeFrame()
+    {
+        try
+        {
+            byte[] pixels = new byte[width * height * 4];
+            GL.ReadBuffer(ReadBufferMode.Back);
+            GL.PixelStore(PixelStoreParameter.PackAlignment, 1);
+            GL.ReadPixels(0, 0, width, height, PixelFormat.Bgra, PixelType.UnsignedByte, pixels);
+
+            string output = Environment.GetEnvironmentVariable("HYPERCRAFT_TEST_OUTPUT") ?? Environment.CurrentDirectory;
+            Directory.CreateDirectory(output);
+            string imagePath = Path.Combine(output, "HyperCraft-smoke.bmp");
+            using (var stream = File.Create(imagePath))
+            using (var writer = new BinaryWriter(stream))
+            {
+                writer.Write((ushort)0x4D42);
+                writer.Write(54 + pixels.Length);
+                writer.Write(0);
+                writer.Write(54);
+                writer.Write(40);
+                writer.Write(width);
+                writer.Write(height);
+                writer.Write((ushort)1);
+                writer.Write((ushort)32);
+                writer.Write(0);
+                writer.Write(pixels.Length);
+                writer.Write(2835);
+                writer.Write(2835);
+                writer.Write(0);
+                writer.Write(0);
+                writer.Write(pixels);
+            }
+
+            byte b0 = pixels[0], g0 = pixels[1], r0 = pixels[2];
+            long changed = 0;
+            var colors = new HashSet<int>();
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                int b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
+                if (Math.Abs(b - b0) + Math.Abs(g - g0) + Math.Abs(r - r0) > 24) changed++;
+                if ((i / 4) % 17 == 0)
+                    colors.Add((r << 16) | (g << 8) | b);
+            }
+            WriteSmokeLog($"OpenGL vendor: {GL.GetString(StringName.Vendor)}");
+            WriteSmokeLog($"OpenGL renderer: {GL.GetString(StringName.Renderer)}");
+            WriteSmokeLog($"OpenGL version: {GL.GetString(StringName.Version)}");
+            WriteSmokeLog($"mesh_vertices: {vertexCount}");
+            WriteSmokeLog($"frame_size: {width}x{height}");
+            WriteSmokeLog($"non_background_pixels: {changed}");
+            WriteSmokeLog($"sampled_unique_colors: {colors.Count}");
+            WriteSmokeLog($"gl_error_after_capture: {GL.GetError()}");
+            WriteSmokeLog($"screenshot: {imagePath}");
+        }
+        catch (Exception ex)
+        {
+            WriteSmokeLog("SCREENSHOT_ERROR: " + ex);
+            Environment.ExitCode = 1;
+        }
     }
 
     private void ResizeProjection()
