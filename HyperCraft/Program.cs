@@ -1011,10 +1011,40 @@ internal sealed class HyperCraftGame : Game
         for (int z = 0; z < WorldSize; z++)
         {
             if (blocks[x, WaterLevel, z] == 4 && blocks[x, WaterLevel + 1, z] == 0)
-                AddFace(waterVertices, Faces[2], x, WaterLevel, z, new Color(45, 133, 195, 218), 1f, 0);
+                AddWaterFace(waterVertices, x, WaterLevel, z);
         }
 
         UploadMesh(ref waterBuffer, waterVertices, out waterPrimitiveCount);
+    }
+
+    private bool IsWaterCell(int x, int z) =>
+        x >= 0 && x < WorldSize && z >= 0 && z < WorldSize &&
+        blocks[x, WaterLevel, z] == 4;
+
+    private void AddWaterFace(List<TerrainVertex> output, int x, int y, int z)
+    {
+        FaceDefinition face = Faces[2];
+        for (int i = 0; i < TriangleOrder.Length; i++)
+        {
+            Vector3 corner = face.Corners[TriangleOrder[i]];
+            float shore = 0f;
+            if (corner.X < .5f && !IsWaterCell(x - 1, z)) shore = 1f;
+            if (corner.X > .5f && !IsWaterCell(x + 1, z)) shore = 1f;
+            if (corner.Z < .5f && !IsWaterCell(x, z - 1)) shore = 1f;
+            if (corner.Z > .5f && !IsWaterCell(x, z + 1)) shore = 1f;
+
+            Vector2 localUv = new(corner.X, corner.Z);
+            Vector2 atlasUv = new(
+                (.035f + localUv.X * .93f) / AtlasColumns,
+                .035f + localUv.Y * .93f);
+
+            Color detail = new((byte)(shore * 255f), 255, 255, 218);
+            output.Add(new TerrainVertex(
+                new Vector3(x + corner.X, y + corner.Y, z + corner.Z),
+                detail,
+                face.Normal,
+                atlasUv));
+        }
     }
 
     private static bool Inside(int x, int y, int z) =>
@@ -1749,6 +1779,19 @@ internal sealed class HyperCraftGame : Game
 
         if (scene.ShowStars)
         {
+            // A faint diagonal star-cloud gives the night sky depth without a noisy
+            // blanket of equally bright pinpoints.
+            for (int i = 0; i < 156; i++)
+            {
+                float t = i / 155f;
+                float sx = width * (.06f + t * .88f);
+                float center = height * (.085f + MathF.Sin(t * 6.4f + .4f) * .042f);
+                float spread = (Hash01(i * 17 + 21, i * 31 + 7) - .5f) * height * .12f;
+                float sy = center + spread;
+                int alpha = 12 + (int)(Hash01(i * 13 + 9, i * 23 + 3) * 36);
+                DrawRect((int)sx, (int)sy, 1, 1, new Color(141, 157, 222, alpha));
+            }
+
             for (int i = 0; i < 190; i++)
             {
                 float sx = Hash01(i * 31 + 17, i * 13 + 5) * width;
@@ -1757,6 +1800,12 @@ internal sealed class HyperCraftGame : Game
                 int size = i % 13 == 0 ? 2 : 1;
                 DrawRect((int)sx, (int)sy, size, size,
                     new Color(190, 213, 255, twinkle));
+
+                if (i % 47 == 0)
+                {
+                    DrawRect((int)sx - 3, (int)sy, 7, 1, new Color(181, 201, 255, twinkle / 3));
+                    DrawRect((int)sx, (int)sy - 3, 1, 7, new Color(181, 201, 255, twinkle / 3));
+                }
             }
         }
 
@@ -1823,6 +1872,10 @@ internal sealed class HyperCraftGame : Game
             int halfWidth = (int)(MathF.Sqrt(Math.Max(0f, 1f - normalized * normalized)) * radius);
             float blend = SmoothStep(0f, 1f, (normalized + 1f) * .5f);
             Color stripe = LerpColor(top, bottom, blend);
+            int bandDistanceA = Math.Abs(y - (int)(radius * .28f));
+            int bandDistanceB = Math.Abs(y + (int)(radius * .34f));
+            if (bandDistanceA <= 1 || bandDistanceB == 0)
+                stripe = LerpColor(stripe, new Color(255, 179, 111), .20f);
             DrawRect(centerX - halfWidth, centerY + y, halfWidth * 2 + 1, 1, stripe);
         }
     }
@@ -1850,6 +1903,9 @@ internal sealed class HyperCraftGame : Game
         [
             (48, 174, 38, 29), (94, 147, 45, 40), (145, 178, 42, 29),
             (235, 198, 32, 24), (282, 166, 42, 36), (335, 190, 35, 26),
+            (382, 226, 29, 17), (421, 207, 34, 24), (466, 229, 27, 17),
+            (507, 198, 31, 21), (556, 225, 34, 18), (589, 187, 24, 17),
+            (704, 224, 27, 18), (749, 207, 32, 22), (789, 229, 26, 17),
             (828, 190, 34, 25), (870, 157, 43, 37), (924, 140, 49, 42),
             (976, 178, 38, 29)
         ];
@@ -1867,8 +1923,9 @@ internal sealed class HyperCraftGame : Game
                 float distance = dx * dx + dy * dy;
 
                 // Small edge turbulence keeps the silhouettes from looking like perfect circles.
-                float turbulence = (ValueNoise(x / 21f + puff.X, y / 12f + puff.Y) - .5f) * .16f;
-                float puffDensity = 1f - distance + turbulence;
+                float turbulence = (ValueNoise(x / 21f + puff.X, y / 12f + puff.Y) - .5f) * .20f;
+                float edgeDetail = (ValueNoise(x / 5.5f + puff.Y, y / 4.5f + puff.X) - .5f) * .045f;
+                float puffDensity = 1f - distance + turbulence + edgeDetail;
                 density = MathF.Max(density, puffDensity);
 
                 if (dy > .15f)
