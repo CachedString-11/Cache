@@ -58,7 +58,7 @@ internal sealed class HyperCraftGame : Game
     private int terrainPrimitiveCount;
     private int waterPrimitiveCount;
 
-    private Vector3 camera = new(WorldSize * .5f, 38f, WorldSize - 22f);
+    private Vector3 camera = new(WorldSize * .57f, 38f, WorldSize - 22f);
     private float yaw = -90f;
     private float pitch = -24f;
     private float elapsed;
@@ -668,6 +668,32 @@ internal sealed class HyperCraftGame : Game
             blocks[x, deckY + 1, dockZ0] = 6;
             blocks[x, deckY + 2, dockZ0] = 6;
         }
+
+        // A simple timber rowboat floats beside the pier.
+        int boatY = WaterLevel;
+        int boatX = 86;
+        int boatZ = 78;
+        for (int z = boatZ; z <= boatZ + 5; z++)
+        {
+            int width = z == boatZ || z == boatZ + 5 ? 1 : z == boatZ + 1 || z == boatZ + 4 ? 3 : 3;
+            int left = boatX + (3 - width) / 2;
+            for (int dx = 0; dx < width; dx++)
+                blocks[left + dx, boatY, z] = 13;
+        }
+
+        // Dark timber gunwales outline the narrow hull.
+        for (int z = boatZ + 1; z <= boatZ + 4; z++)
+        {
+            blocks[boatX, boatY + 1, z] = 6;
+            blocks[boatX + 2, boatY + 1, z] = 6;
+        }
+        blocks[boatX + 1, boatY + 1, boatZ] = 6;
+        blocks[boatX + 1, boatY + 1, boatZ + 5] = 6;
+
+        // A cross-seat and two short oar handles make the boat silhouette recognizable.
+        blocks[boatX + 1, boatY + 1, boatZ + 2] = 13;
+        blocks[boatX - 1, boatY + 1, boatZ + 2] = 6;
+        blocks[boatX + 3, boatY + 1, boatZ + 2] = 6;
     }
 
     private void AddTree(int x, int groundY, int z, int trunkHeight, int crownRadius, byte trunkType = 6)
