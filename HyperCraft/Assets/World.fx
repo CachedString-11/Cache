@@ -146,7 +146,7 @@ float4 PSMain(PSInput input) : COLOR0
 
     // Material-aware highlights: polished stone and snow catch the sun;
     // foliage and soil stay broad and matte.
-    float materialTile = floor(input.TexCoord.x * 20.0);
+    float materialTile = floor(input.TexCoord.x * 21.0);
     float3 halfVector = normalize(lightDirection + viewDirection);
     bool crispMaterial = materialTile == 3.0 || materialTile == 7.0 || materialTile == 8.0;
     float specularPower = crispMaterial ? 52.0 : 18.0;
@@ -156,7 +156,7 @@ float4 PSMain(PSInput input) : COLOR0
     lit += sunSpecular * SunColor * SunIntensity;
 
     // Warm emissive response for lantern glass in atlas tile 18.
-    if (input.TexCoord.x > (18.0 / 20.0) && input.TexCoord.x < (19.0 / 20.0))
+    if (input.TexCoord.x > (18.0 / 21.0) && input.TexCoord.x < (19.0 / 21.0))
         lit += float3(1.45, 0.86, 0.28) * albedo;
 
     float distanceToCamera = distance(CameraPosition, input.WorldPosition);
