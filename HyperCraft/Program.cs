@@ -40,18 +40,22 @@ internal sealed class HyperCraftGame : Game
     private readonly GraphicsDeviceManager graphics;
     private readonly byte[,,] blocks = new byte[WorldSize, WorldHeight, WorldSize];
     private readonly int[,] heights = new int[WorldSize, WorldSize];
+    private readonly float[,] sunlight = new float[WorldSize, WorldSize];
+    private const int AtlasTileSize = 16;
+    private const int AtlasColumns = 10;
     private readonly List<TerrainVertex> terrainVertices = new(900_000);
     private readonly List<TerrainVertex> waterVertices = new(12_000);
 
     private SpriteBatch? spriteBatch;
     private Texture2D? pixel;
+    private Texture2D? blockAtlas;
     private Effect? worldEffect;
     private VertexBuffer? terrainBuffer;
     private VertexBuffer? waterBuffer;
     private int terrainPrimitiveCount;
     private int waterPrimitiveCount;
 
-    private Vector3 camera = new(WorldSize * .5f, 38f, WorldSize - 13f);
+    private Vector3 camera = new(WorldSize * .5f, 34f, WorldSize - 32f);
     private float yaw = -90f;
     private float pitch = -24f;
     private float elapsed;
@@ -118,9 +122,122 @@ internal sealed class HyperCraftGame : Game
         spriteBatch = new SpriteBatch(GraphicsDevice);
         pixel = new Texture2D(GraphicsDevice, 1, 1);
         pixel.SetData([Color.White]);
+        blockAtlas = CreateBlockAtlas();
 
         BuildWorld();
+        BuildSunlightMap();
         RebuildMeshes();
+    }
+
+    private Texture2D CreateBlockAtlas()
+    {
+        int width = AtlasTileSize * AtlasColumns;
+        Color[] data = new Color[width * AtlasTileSize];
+
+        for (int tile = 0; tile < AtlasColumns; tile++)
+        for (int y = 0; y < AtlasTileSize; y++)
+        for (int x = 0; x < AtlasTileSize; x++)
+        {
+            float n = Hash01(x + tile * 37, y * 11 + tile * 83);
+            float n2 = Hash01(x * 7 + tile * 101, y * 13 + tile * 19);
+            Color color = tile switch
+            {
+                0 => TextureNoise(new Color(83, 145, 56), n, 30),       // grass top
+                1 => y < 4 ? TextureNoise(new Color(77, 132, 49), n, 24)
+                           : TextureNoise(new Color(111, 78, 48), n, 28), // grass side
+                2 => TextureNoise(new Color(116, 82, 54), n, 34),       // dirt
+                3 => TextureNoise(new Color(120, 127, 132), n, 27),     // stone
+                4 => TextureNoise(new Color(213, 191, 139), n, 20),     // sand
+                5 => TextureNoise(new Color(112, 72, 42), n, 24),       // bark
+                6 => TextureNoise(new Color(48, 112, 52), n, 54),       // leaves
+                7 => TextureNoise(new Color(226, 237, 244), n, 15),     // snow
+                8 => TextureNoise(new Color(133, 139, 140), n, 30),     // rock
+                _ => TextureNoise(new Color(150, 107, 61), n, 22)       // log end
+            };
+
+            if (tile == 3 && (x == 4 || x == 11) && y > 4 && y < 13 && n2 > .38f)
+                color = new Color(87, 96, 103);
+            if (tile == 5 && x % 5 == 0)
+                color = TextureNoise(new Color(78, 48, 30), n, 10);
+            if (tile == 6 && n2 > .91f)
+                color = new Color(30, 79, 39);
+            if (tile == 9)
+            {
+                int dx = x - 8;
+                int dy = y - 8;
+                float ring = MathF.Sqrt(dx * dx + dy * dy);
+                int rings = (int)(ring * 1.6f) % 4;
+                color = rings == 0 ? new Color(111, 76, 43) : TextureNoise(new Color(160, 116, 67), n, 15);
+            }
+
+            data[y * width + tile * AtlasTileSize + x] = color;
+        }
+
+        var texture = new Texture2D(GraphicsDevice, width, AtlasTileSize, false, SurfaceFormat.Color);
+        texture.SetData(data);
+        return texture;
+    }
+
+    private static Color TextureNoise(Color baseColor, float noise, int amplitude)
+    {
+        int delta = (int)((noise - .5f) * amplitude);
+        return new Color(
+            (byte)Math.Clamp(baseColor.R + delta, 0, 255),
+            (byte)Math.Clamp(baseColor.G + delta, 0, 255),
+            (byte)Math.Clamp(baseColor.B + delta, 0, 255));
+    }
+
+    private void BuildSunlightMap()
+    {
+        for (int x = 0; x < WorldSize; x++)
+        for (int z = 0; z < WorldSize; z++)
+        {
+            float visibility = 1f;
+            int baseY = heights[x, z] + 1;
+
+            for (int step = 2; step <= 26; step += 2)
+            {
+                int sx = (int)MathF.Round(x + .42f * step);
+                int sz = (int)MathF.Round(z + .30f * step);
+                if (sx < 0 || sx >= WorldSize || sz < 0 || sz >= WorldSize)
+                    break;
+
+                float rayHeight = baseY + step * .86f;
+                if (heights[sx, sz] > rayHeight)
+                {
+                    visibility = .57f;
+                    break;
+                }
+
+                // Tree crowns can cast local shadows even when the terrain is low.
+                int treeY = Math.Min(WorldHeight - 1, (int)rayHeight);
+                if (treeY < WorldHeight - 1 && blocks[sx, treeY, sz] == 7)
+                {
+                    visibility = .72f;
+                    break;
+                }
+            }
+
+            sunlight[x, z] = visibility;
+        }
+    }
+
+    private int TextureTile(byte type, Vector3 normal)
+    {
+        return type switch
+        {
+            1 when normal.Y > .5f => 0,
+            1 => 1,
+            2 => 2,
+            3 => 3,
+            5 => 4,
+            6 when Math.Abs(normal.Y) > .5f => 9,
+            6 => 5,
+            7 or 10 => 6,
+            8 => 8,
+            9 => 7,
+            _ => 3
+        };
     }
 
     private void BuildWorld()
@@ -290,7 +407,7 @@ internal sealed class HyperCraftGame : Game
             if (type == 4)
             {
                 if (y + 1 < WorldHeight && blocks[x, y + 1, z] == 0)
-                    AddFace(waterVertices, Faces[2], x, y, z, new Color(45, 133, 195, 218), 1f);
+                    AddFace(waterVertices, Faces[2], x, y, z, new Color(45, 133, 195, 218), 1f, 0);
                 continue;
             }
 
@@ -305,7 +422,12 @@ internal sealed class HyperCraftGame : Game
                 Color baseColor = ColorFor(type, face.Normal);
                 float variation = .93f + Hash01(x * 17 + y * 5, z * 13 + type) * .13f;
                 float faceLight = face.Normal.Y > .5f ? 1.08f : face.Normal.Y < -.5f ? .62f : face.Normal.X != 0 ? .82f : .91f;
-                AddFace(terrainVertices, face, x, y, z, Tint(baseColor, variation * faceLight), 1f);
+                float shadow = face.Normal.Y > .5f ? sunlight[x, z] : 1f;
+                AddFace(
+                    terrainVertices, face, x, y, z,
+                    Tint(baseColor, variation * faceLight * shadow),
+                    1f,
+                    TextureTile(type, face.Normal));
             }
         }
 
@@ -343,17 +465,29 @@ internal sealed class HyperCraftGame : Game
             color.A);
 
     private void AddFace(
-        List<TerrainVertex> output, FaceDefinition face, int x, int y, int z, Color color, float cornerShade)
+        List<TerrainVertex> output, FaceDefinition face, int x, int y, int z,
+        Color color, float cornerShade, int tile)
     {
         for (int i = 0; i < TriangleOrder.Length; i++)
         {
             Vector3 c = face.Corners[TriangleOrder[i]];
             float ao = AmbientOcclusion(face, x, y, z, c);
             float shade = cornerShade * ao;
+
+            Vector2 localUv = face.Normal.Y != 0
+                ? new Vector2(c.X, c.Z)
+                : face.Normal.X != 0
+                    ? new Vector2(c.Z, c.Y)
+                    : new Vector2(c.X, c.Y);
+            Vector2 atlasUv = new(
+                (tile + localUv.X) / AtlasColumns,
+                localUv.Y);
+
             output.Add(new TerrainVertex(
                 new Vector3(x + c.X, y + c.Y, z + c.Z),
                 Tint(color, shade),
-                face.Normal));
+                face.Normal,
+                atlasUv));
         }
     }
 
@@ -457,7 +591,7 @@ internal sealed class HyperCraftGame : Game
         {
             camera = new Vector3(WorldSize * .5f, 38f, WorldSize - 13f);
             yaw = -90f;
-            pitch = -24f;
+            pitch = -21f;
         }
 
         if (!SmokeTest && IsActive && mouseCaptured)
@@ -588,6 +722,7 @@ internal sealed class HyperCraftGame : Game
         worldEffect!.Parameters["WorldViewProjection"].SetValue(wvp);
         worldEffect.Parameters["World"].SetValue(world);
         worldEffect.Parameters["CameraPosition"].SetValue(camera);
+        worldEffect.Parameters["BlockAtlas"].SetValue(blockAtlas);
         worldEffect.Parameters["SunDirection"].SetValue(Vector3.Normalize(new Vector3(-.42f, -1f, -.3f)));
         worldEffect.Parameters["FogColor"].SetValue(new Vector3(.34f, .57f, .78f));
         worldEffect.Parameters["Time"].SetValue(elapsed);
@@ -852,6 +987,7 @@ internal sealed class HyperCraftGame : Game
         waterBuffer?.Dispose();
         worldEffect?.Dispose();
         pixel?.Dispose();
+        blockAtlas?.Dispose();
         spriteBatch?.Dispose();
         base.UnloadContent();
     }
@@ -863,17 +999,20 @@ internal struct TerrainVertex : IVertexType
     public Vector3 Position;
     public Color Color;
     public Vector3 Normal;
+    public Vector2 TexCoord;
 
     public static readonly VertexDeclaration Declaration = new(
         new VertexElement(0, VertexElementFormat.Vector3, VertexElementUsage.Position, 0),
         new VertexElement(12, VertexElementFormat.Color, VertexElementUsage.Color, 0),
-        new VertexElement(16, VertexElementFormat.Vector3, VertexElementUsage.Normal, 0));
+        new VertexElement(16, VertexElementFormat.Vector3, VertexElementUsage.Normal, 0),
+        new VertexElement(28, VertexElementFormat.Vector2, VertexElementUsage.TextureCoordinate, 0));
 
-    public TerrainVertex(Vector3 position, Color color, Vector3 normal)
+    public TerrainVertex(Vector3 position, Color color, Vector3 normal, Vector2 texCoord)
     {
         Position = position;
         Color = color;
         Normal = normal;
+        TexCoord = texCoord;
     }
 
     VertexDeclaration IVertexType.VertexDeclaration => Declaration;
