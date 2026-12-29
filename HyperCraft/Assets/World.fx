@@ -126,8 +126,8 @@ float4 PSMain(PSInput input) : COLOR0
     // Fine mottling keeps grass from reading as one continuous flat green sheet.
     if (materialTile == 0.0)
     {
-        float grassPatch = Hash31(floor(input.WorldPosition.xz * 1.35));
-        float bladeFleck = Hash31(floor(input.WorldPosition.xz * 5.2));
+        float grassPatch = Hash31(float3(floor(input.WorldPosition.x), 0.0, floor(input.WorldPosition.z)) * 1.35);
+        float bladeFleck = Hash31(float3(floor(input.WorldPosition.x), 0.0, floor(input.WorldPosition.z)) * 5.2);
         albedo *= lerp(float3(0.92, 0.97, 0.87),
                        float3(1.035, 1.045, 0.92), grassPatch);
         albedo += float3(0.008, 0.018, 0.004) * step(0.88, bladeFleck);
