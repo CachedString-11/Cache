@@ -321,9 +321,11 @@ internal sealed class HyperCraftGame : Game
             }
 
             // A shallow meandering stream drains the lake into the foreground valley.
-            if (streamDistance < 4.2f && z < WorldSize - 2)
+            if (streamDistance < 9.0f && z < WorldSize - 2)
             {
-                float channelBed = 11.0f + streamDistance * .85f;
+                // Broad quadratic bank profile blends the stream into the natural hillside.
+                float t = streamDistance / 9.0f;
+                float channelBed = 10.7f + t * t * 11.5f;
                 h = Math.Min(h, (int)MathF.Round(channelBed));
             }
 
@@ -331,7 +333,7 @@ internal sealed class HyperCraftGame : Game
             heights[x, z] = h;
 
             bool beach = lakeDistance >= lakeRadius * .66f && lakeDistance <= lakeRadius + 2.5f;
-            bool streamSand = streamDistance >= 3.5f && streamDistance < 6.5f;
+            bool streamSand = streamDistance >= 3.8f && streamDistance < 7.4f;
             byte surfaceType = h >= 34 ? (byte)9 : h >= 28 ? (byte)3 : (beach || streamSand) ? (byte)5 : (byte)1;
             for (int y = 0; y <= h; y++)
             {
@@ -346,7 +348,7 @@ internal sealed class HyperCraftGame : Game
             }
 
             bool lakeWater = lakeDistance < lakeRadius * .76f;
-            bool streamWater = streamDistance < 3.5f && z < WorldSize - 2;
+            bool streamWater = streamDistance < 3.8f && z < WorldSize - 2;
             if ((lakeWater || streamWater) && h < WaterLevel - 1)
                 blocks[x, WaterLevel, z] = 4;
         }
