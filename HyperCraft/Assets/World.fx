@@ -122,6 +122,16 @@ float4 PSMain(PSInput input) : COLOR0
     float textureVariation = lerp(0.945, 1.055, fineGrain) * lerp(0.98, 1.02, broadGrain);
     albedo *= textureVariation;
 
+    // Fine mottling keeps grass from reading as one continuous flat green sheet.
+    if (materialTile == 0.0)
+    {
+        float grassPatch = Hash31(floor(input.WorldPosition.xz * 1.35));
+        float bladeFleck = Hash31(floor(input.WorldPosition.xz * 5.2));
+        albedo *= lerp(float3(0.92, 0.97, 0.87),
+                       float3(1.035, 1.045, 0.92), grassPatch);
+        albedo += float3(0.008, 0.018, 0.004) * step(0.88, bladeFleck);
+    }
+
     float shadow = 1.0;
     if (WaterMode < 0.5 && input.LightPosition.w > 0.0)
     {
@@ -166,6 +176,18 @@ float4 PSMain(PSInput input) : COLOR0
                                * (0.35 + SunIntensity * 0.65);
         lit += albedo * SunColor * (leafTransmission + leafBacklight * 0.12) * shadow;
         lit *= lerp(0.975, 1.035, leafNoise);
+    }
+
+    // A few flower patches shift naturally between warm gold, ivory and soft lilac.
+    if (materialTile == 11.0 && albedo.r > albedo.b * 1.6 && albedo.g > albedo.b * 1.4)
+    {
+        float flowerPalette = Hash31(floor(input.WorldPosition.xz * 0.43));
+        float3 flowerTint = flowerPalette < 0.22
+            ? float3(0.92, 0.88, 1.18)
+            : flowerPalette < 0.46
+                ? float3(1.13, 1.04, 0.82)
+                : float3(1.04, 0.98, 0.88);
+        lit *= flowerTint;
     }
 
     // Warm emissive response for lantern glass in atlas tile 18.
@@ -225,7 +247,9 @@ float4 PSMain(PSInput input) : COLOR0
         lit = lerp(lit, foamColor, shoreFoam * 0.18);
 
         float3 waterHighlight = lerp(float3(0.28, 0.39, 0.72), SunColor, saturate(SunIntensity));
-        lit += (specular * 0.95 + shimmer) * waterHighlight;
+        float sunGlint = pow(saturate(dot(reflect(-viewDirection, normal), lightDirection)), 44.0);
+        float brokenGlint = sunGlint * (0.35 + smoothstep(0.58, 0.96, microRipple) * 0.65);
+        lit += (specular * 0.95 + shimmer + brokenGlint * 0.24) * waterHighlight;
         alpha = 0.96;
     }
     else
