@@ -270,7 +270,7 @@ internal sealed class HyperCraftGame : Game
     {
         const int lakeX = 105;
         const int lakeZ = 67;
-        const float lakeRadius = 18f;
+        const float lakeRadius = 20f;
 
         for (int x = 0; x < WorldSize; x++)
         for (int z = 0; z < WorldSize; z++)
@@ -290,14 +290,15 @@ internal sealed class HyperCraftGame : Game
             float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
             if (lakeDistance < lakeRadius)
             {
-                float bowl = 8.5f + lakeDistance * .12f;
+                float normalizedDistance = lakeDistance / lakeRadius;
+                float bowl = 7.0f + normalizedDistance * normalizedDistance * 13.0f;
                 h = Math.Min(h, (int)bowl);
             }
 
             h = Math.Clamp(h, 6, 49);
             heights[x, z] = h;
 
-            bool beach = lakeDistance >= lakeRadius - 2.0f && lakeDistance <= lakeRadius + 2.5f;
+            bool beach = lakeDistance >= lakeRadius * .66f && lakeDistance <= lakeRadius + 2.5f;
             byte surfaceType = h >= 34 ? (byte)9 : h >= 28 ? (byte)3 : beach ? (byte)5 : (byte)1;
             for (int y = 0; y <= h; y++)
             {
@@ -1051,11 +1052,7 @@ internal sealed class HyperCraftGame : Game
         int y = height - 68;
 
         DrawRect(startX - 12, y - 10, total + 24, 58, new Color(7, 13, 20, 190));
-        Color[] swatches =
-        [
-            new(82,151,55), new(132,91,58), new(112,119,126),
-            new(210,184,121), new(119,76,42), new(49,119,53)
-        ];
+        int[] atlasSwatches = [0, 2, 3, 4, 5, 6];
 
         for (int i = 0; i < 6; i++)
         {
@@ -1063,8 +1060,12 @@ internal sealed class HyperCraftGame : Game
             DrawRect(x - 2, y - 2, slotSize + 4, slotSize + 4,
                 i + 1 == selectedBlock ? new Color(255, 205, 99) : new Color(81, 101, 119));
             DrawRect(x, y, slotSize, slotSize, new Color(29, 42, 55));
-            DrawRect(x + 10, y + 9, 26, 25, swatches[i]);
-            DrawRect(x + 10, y + 9, 26, 4, Tint(swatches[i], 1.3f));
+            if (blockAtlas != null)
+            {
+                var destination = new Rectangle(x + 8, y + 7, 30, 29);
+                var source = new Rectangle(atlasSwatches[i] * AtlasTileSize, 0, AtlasTileSize, AtlasTileSize);
+                spriteBatch.Draw(blockAtlas, destination, source, Color.White);
+            }
             DrawText(((char)('1' + i)).ToString(), x + 19, y + 35, 1, Color.White);
         }
 
