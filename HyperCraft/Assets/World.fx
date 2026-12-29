@@ -155,12 +155,26 @@ float4 PSMain(PSInput input) : COLOR0
         float ripple = rippleA * rippleB;
         float shimmer = smoothstep(0.62, 0.96, ripple) * 0.18;
 
-        float3 deepWater = float3(0.012, 0.105, 0.19);
-        float3 shallowWater = float3(0.025, 0.29, 0.41);
-        lit = lerp(deepWater, shallowWater, saturate(nDotL * 0.58 + 0.25));
-        lit += fresnel * float3(0.22, 0.42, 0.58);
-        lit += (specular * 0.78 + shimmer) * float3(0.92, 0.96, 1.0);
-        alpha = 0.91;
+        float3 deepWater = float3(0.008, 0.062, 0.12);
+        float3 shallowWater = float3(0.018, 0.22, 0.33);
+        float3 waterBody = lerp(deepWater, shallowWater, saturate(nDotL * 0.62 + 0.22));
+
+        // Approximate the sky in the reflected view direction for a visible environment reflection.
+        float3 reflectionDirection = reflect(-viewDirection, normal);
+        float reflectionHeight = saturate(reflectionDirection.y * 0.5 + 0.5);
+        float3 skyHorizon = float3(0.48, 0.69, 0.82);
+        float3 skyZenith = float3(0.085, 0.22, 0.43);
+        float3 reflectedSky = lerp(skyHorizon, skyZenith, smoothstep(0.22, 0.94, reflectionHeight));
+
+        float reflectionMask = saturate(fresnel * 1.6 + 0.08);
+        float reflectionDistortion = ripple * 0.025;
+        reflectedSky += reflectionDistortion.xxx;
+        lit = lerp(waterBody, reflectedSky, reflectionMask * 0.58);
+
+        float deepFade = saturate((input.WorldPosition.y - 6.0) / 7.0);
+        lit = lerp(lit * 0.72, lit, deepFade);
+        lit += (specular * 0.95 + shimmer) * float3(0.92, 0.96, 1.0);
+        alpha = 0.96;
     }
     else
     {
