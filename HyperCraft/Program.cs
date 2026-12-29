@@ -77,7 +77,7 @@ internal sealed class HyperCraftGame : Game
     private const int AtlasColumns = 21;
     private const int ChunkSize = 16;
     private const int ShadowMapSize = 2048;
-    private readonly List<ChunkMesh> terrainChunks = new();
+    private readonly Dictionary<int, ChunkMesh> terrainChunks = new();
     private readonly List<TerrainVertex> waterVertices = new(12_000);
 
     private SpriteBatch? spriteBatch;
@@ -884,89 +884,134 @@ internal sealed class HyperCraftGame : Game
         return result / Math.Max(.001f, total);
     }
 
+    private const int ChunkCount = (WorldSize + ChunkSize - 1) / ChunkSize;
+
     private void RebuildMeshes()
     {
-        foreach (ChunkMesh chunk in terrainChunks)
+        foreach (ChunkMesh chunk in terrainChunks.Values)
             chunk.Buffer.Dispose();
         terrainChunks.Clear();
-        waterVertices.Clear();
         terrainPrimitiveCount = 0;
 
         for (int startX = 0; startX < WorldSize; startX += ChunkSize)
         for (int startZ = 0; startZ < WorldSize; startZ += ChunkSize)
+            RebuildChunkMesh(startX, startZ);
+
+        RebuildWaterMesh();
+    }
+
+    private void RebuildEditedChunks(int x, int z)
+    {
+        int chunkX = x / ChunkSize;
+        int chunkZ = z / ChunkSize;
+        var xs = new List<int> { chunkX };
+        var zs = new List<int> { chunkZ };
+
+        if (x % ChunkSize == 0 && chunkX > 0)
+            xs.Add(chunkX - 1);
+        if (x % ChunkSize == ChunkSize - 1 && chunkX < ChunkCount - 1)
+            xs.Add(chunkX + 1);
+        if (z % ChunkSize == 0 && chunkZ > 0)
+            zs.Add(chunkZ - 1);
+        if (z % ChunkSize == ChunkSize - 1 && chunkZ < ChunkCount - 1)
+            zs.Add(chunkZ + 1);
+
+        foreach (int cx in xs)
+        foreach (int cz in zs)
+            RebuildChunkMesh(cx * ChunkSize, cz * ChunkSize);
+    }
+
+    private void RebuildChunkMesh(int startX, int startZ)
+    {
+        int chunkX = startX / ChunkSize;
+        int chunkZ = startZ / ChunkSize;
+        int key = chunkX * ChunkCount + chunkZ;
+
+        if (terrainChunks.TryGetValue(key, out ChunkMesh? previous))
         {
-            int endX = Math.Min(startX + ChunkSize, WorldSize);
-            int endZ = Math.Min(startZ + ChunkSize, WorldSize);
-            var chunkVertices = new List<TerrainVertex>(24_000);
+            previous.Buffer.Dispose();
+            terrainPrimitiveCount -= previous.PrimitiveCount;
+            terrainChunks.Remove(key);
+        }
 
-            for (int x = startX; x < endX; x++)
-            for (int y = 0; y < WorldHeight; y++)
-            for (int z = startZ; z < endZ; z++)
+        int endX = Math.Min(startX + ChunkSize, WorldSize);
+        int endZ = Math.Min(startZ + ChunkSize, WorldSize);
+        var chunkVertices = new List<TerrainVertex>(24_000);
+
+        for (int x = startX; x < endX; x++)
+        for (int y = 0; y < WorldHeight; y++)
+        for (int z = startZ; z < endZ; z++)
+        {
+            byte type = blocks[x, y, z];
+            if (type == 0 || type == 4)
+                continue;
+
+            foreach (FaceDefinition face in Faces)
             {
-                byte type = blocks[x, y, z];
-                if (type == 0)
+                int nx = x + face.Dx;
+                int ny = y + face.Dy;
+                int nz = z + face.Dz;
+                if (Inside(nx, ny, nz) && blocks[nx, ny, nz] != 0 && blocks[nx, ny, nz] != 4)
                     continue;
 
-                if (type == 4)
-                {
-                    if (y + 1 < WorldHeight && blocks[x, y + 1, z] == 0)
-                        AddFace(waterVertices, Faces[2], x, y, z, new Color(45, 133, 195, 218), 1f, 0);
-                    continue;
-                }
+                float variation = .93f + Hash01(x * 17 + y * 5, z * 13 + type) * .13f;
+                float faceLight = face.Normal.Y > .5f ? 1.08f
+                    : face.Normal.Y < -.5f ? .62f
+                    : face.Normal.X != 0 ? .82f : .91f;
+                float shadow = face.Normal.Y > .5f ? sunlight[x, z] : 1f;
 
-                foreach (FaceDefinition face in Faces)
-                {
-                    int nx = x + face.Dx;
-                    int ny = y + face.Dy;
-                    int nz = z + face.Dz;
-                    if (Inside(nx, ny, nz) && blocks[nx, ny, nz] != 0 && blocks[nx, ny, nz] != 4)
-                        continue;
-
-                    Color baseColor = ColorFor(type, face.Normal);
-                    float variation = .93f + Hash01(x * 17 + y * 5, z * 13 + type) * .13f;
-                    float faceLight = face.Normal.Y > .5f ? 1.08f : face.Normal.Y < -.5f ? .62f : face.Normal.X != 0 ? .82f : .91f;
-                    float shadow = face.Normal.Y > .5f ? sunlight[x, z] : 1f;
-                    AddFace(
-                        chunkVertices, face, x, y, z,
-                        Tint(baseColor, variation * faceLight * shadow),
-                        1f,
-                        TextureTile(type, face.Normal));
-                }
+                AddFace(
+                    chunkVertices, face, x, y, z,
+                    Tint(Color.White, variation * faceLight * shadow),
+                    1f,
+                    TextureTile(type, face.Normal));
             }
+        }
 
-            // Plants belong to the chunk containing their ground block.
-            for (int x = Math.Max(3, startX); x < Math.Min(endX, WorldSize - 3); x++)
-            for (int z = Math.Max(3, startZ); z < Math.Min(endZ, WorldSize - 3); z++)
-            {
-                int y = heights[x, z];
-                byte groundType = blocks[x, y, z];
-                if (groundType is not (1 or 5) || blocks[x, y + 1, z] != 0)
-                    continue;
+        // Plants belong to the chunk containing their ground block.
+        for (int x = Math.Max(3, startX); x < Math.Min(endX, WorldSize - 3); x++)
+        for (int z = Math.Max(3, startZ); z < Math.Min(endZ, WorldSize - 3); z++)
+        {
+            int y = heights[x, z];
+            byte groundType = blocks[x, y, z];
+            if (groundType is not (1 or 5) || blocks[x, y + 1, z] != 0)
+                continue;
 
-                float roll = Hash01(x * 19 + 5, z * 23 + 11);
-                float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(88, 72));
-                float streamDistance = z > 72 ? MathF.Abs(x - StreamCenterX(z, 88, 72)) : float.MaxValue;
-                bool waterEdge = (lakeDistance > 19f && lakeDistance < 31f) ||
-                                 (streamDistance > 3.5f && streamDistance < 9.5f);
+            float roll = Hash01(x * 19 + 5, z * 23 + 11);
+            float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(88, 72));
+            float streamDistance = z > 72 ? MathF.Abs(x - StreamCenterX(z, 88, 72)) : float.MaxValue;
+            bool waterEdge = (lakeDistance > 19f && lakeDistance < 31f) ||
+                             (streamDistance > 3.5f && streamDistance < 9.5f);
 
-                if (waterEdge && roll > .42f)
-                    AddPlantCross(chunkVertices, x, y + 1, z, 20);
-                else if (groundType == 1 && roll > .80f)
-                    AddPlantCross(chunkVertices, x, y + 1, z, 11);
-                else if (groundType == 1 && roll > .52f)
-                    AddPlantCross(chunkVertices, x, y + 1, z, 10);
-            }
+            if (waterEdge && roll > .42f)
+                AddPlantCross(chunkVertices, x, y + 1, z, 20);
+            else if (groundType == 1 && roll > .80f)
+                AddPlantCross(chunkVertices, x, y + 1, z, 11);
+            else if (groundType == 1 && roll > .52f)
+                AddPlantCross(chunkVertices, x, y + 1, z, 10);
+        }
 
-            VertexBuffer? chunkBuffer = null;
-            UploadMesh(ref chunkBuffer, chunkVertices, out int chunkPrimitives);
-            if (chunkBuffer != null && chunkPrimitives > 0)
-            {
-                var bounds = new BoundingBox(
-                    new Vector3(startX, 0, startZ),
-                    new Vector3(endX, WorldHeight, endZ));
-                terrainChunks.Add(new ChunkMesh(chunkBuffer, chunkPrimitives, bounds));
-                terrainPrimitiveCount += chunkPrimitives;
-            }
+        VertexBuffer? chunkBuffer = null;
+        UploadMesh(ref chunkBuffer, chunkVertices, out int chunkPrimitives);
+        if (chunkBuffer != null && chunkPrimitives > 0)
+        {
+            var bounds = new BoundingBox(
+                new Vector3(startX, 0, startZ),
+                new Vector3(endX, WorldHeight, endZ));
+            terrainChunks[key] = new ChunkMesh(chunkBuffer, chunkPrimitives, bounds);
+            terrainPrimitiveCount += chunkPrimitives;
+        }
+    }
+
+    private void RebuildWaterMesh()
+    {
+        waterVertices.Clear();
+
+        for (int x = 0; x < WorldSize; x++)
+        for (int z = 0; z < WorldSize; z++)
+        {
+            if (blocks[x, WaterLevel, z] == 4 && blocks[x, WaterLevel + 1, z] == 0)
+                AddFace(waterVertices, Faces[2], x, WaterLevel, z, new Color(45, 133, 195, 218), 1f, 0);
         }
 
         UploadMesh(ref waterBuffer, waterVertices, out waterPrimitiveCount);
@@ -1360,7 +1405,8 @@ internal sealed class HyperCraftGame : Game
             worldDirty = true;
             statusMessage = "UNSAVED CHANGES";
             statusMessageTimer = 2.5f;
-            RebuildMeshes();
+            RebuildEditedChunks(x, z);
+            RebuildWaterMesh();
             return;
         }
     }
@@ -1569,7 +1615,7 @@ internal sealed class HyperCraftGame : Game
             SetEffectParameters(wvp, world, lightViewProjection, false);
             GraphicsDevice.BlendState = BlendState.Opaque;
 
-            foreach (ChunkMesh chunk in terrainChunks)
+            foreach (ChunkMesh chunk in terrainChunks.Values)
             {
                 if (frustum.Contains(chunk.Bounds) != ContainmentType.Disjoint)
                     DrawMesh(chunk.Buffer, chunk.PrimitiveCount);
