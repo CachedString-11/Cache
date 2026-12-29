@@ -62,9 +62,9 @@ internal sealed class HyperCraftGame : GameWindow
         out vec3 vColor;
         out float vDistance;
         void main() {
-            vec4 world = uModel * vec4(aPosition,1.0);
-            gl_Position = uMVP * vec4(aPosition,1.0);
-            vNormal = mat3(transpose(inverse(uModel))) * aNormal;
+            vec4 world = vec4(aPosition,1.0) * uModel;
+            gl_Position = vec4(aPosition,1.0) * uMVP;
+            vNormal = aNormal * mat3(transpose(inverse(uModel)));
             vColor = aColor;
             vDistance = length(world.xyz);
         }
@@ -330,10 +330,10 @@ internal sealed class HyperCraftGame : GameWindow
         Vector3 target=camera+Forward();
         Matrix4 view=Matrix4.LookAt(camera,target,Vector3.UnitY);
         Matrix4 model=Matrix4.Identity;
-        Matrix4 mvp=projection*view*model;
+        Matrix4 mvp=model*view*projection;
         GL.UseProgram(shader);
-        GL.UniformMatrix4(GL.GetUniformLocation(shader,"uMVP"),false,ref mvp);
-        GL.UniformMatrix4(GL.GetUniformLocation(shader,"uModel"),false,ref model);
+        GL.UniformMatrix4(GL.GetUniformLocation(shader,"uMVP"),true,ref mvp);
+        GL.UniformMatrix4(GL.GetUniformLocation(shader,"uModel"),true,ref model);
         GL.Uniform3(GL.GetUniformLocation(shader,"uLightDir"),new Vector3(-.4f,-1f,-.25f));
         GL.Uniform1(GL.GetUniformLocation(shader,"uTime"),(float)elapsed);
         GL.BindVertexArray(vao);
