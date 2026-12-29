@@ -8,12 +8,23 @@
 
 float4x4 WorldViewProjection;
 float4x4 World;
+float4x4 LightViewProjection;
 float3 CameraPosition;
 float3 SunDirection;
 float3 FogColor;
 float Time;
 float WaterMode;
 texture BlockAtlas;
+texture ShadowMap;
+sampler ShadowSampler = sampler_state
+{
+    Texture = <ShadowMap>;
+    MinFilter = Point;
+    MagFilter = Point;
+    MipFilter = Point;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
 sampler BlockAtlasSampler = sampler_state
 {
     Texture = <BlockAtlas>;
@@ -39,6 +50,7 @@ struct PSInput
     float3 Normal : TEXCOORD0;
     float3 WorldPosition : TEXCOORD1;
     float2 TexCoord : TEXCOORD2;
+    float4 LightPosition : TEXCOORD3;
 };
 
 PSInput VSMain(VSInput input)
@@ -65,6 +77,7 @@ PSInput VSMain(VSInput input)
     output.Normal = normalize(mul(normal, (float3x3)World));
     output.Color = input.Color;
     output.TexCoord = input.TexCoord;
+    output.LightPosition = mul(float4(position, 1.0), LightViewProjection);
     return output;
 }
 
@@ -101,7 +114,30 @@ float4 PSMain(PSInput input) : COLOR0
     float broadGrain = Hash31(floor(input.WorldPosition * 0.55));
     float textureVariation = lerp(0.945, 1.055, fineGrain) * lerp(0.98, 1.02, broadGrain);
     albedo *= textureVariation;
-    float3 lit = albedo * (ambient + direct);
+
+    float shadow = 1.0;
+    if (WaterMode < 0.5 && input.LightPosition.w > 0.0)
+    {
+        float3 lightCoord = input.LightPosition.xyz / input.LightPosition.w;
+        float2 shadowUv = float2(lightCoord.x * 0.5 + 0.5, -lightCoord.y * 0.5 + 0.5);
+        if (shadowUv.x > 0.001 && shadowUv.x < 0.999 &&
+            shadowUv.y > 0.001 && shadowUv.y < 0.999 &&
+            lightCoord.z > 0.0 && lightCoord.z < 1.0)
+        {
+            float visibility = 0.0;
+            float bias = 0.0018;
+            float2 texel = float2(1.0 / 1024.0, 1.0 / 1024.0);
+            for (int sy = -1; sy <= 1; sy++)
+            for (int sx = -1; sx <= 1; sx++)
+            {
+                float storedDepth = tex2D(ShadowSampler, shadowUv + float2(sx, sy) * texel).r;
+                visibility += (lightCoord.z - bias <= storedDepth) ? 1.0 : 0.0;
+            }
+            shadow = lerp(0.43, 1.0, visibility / 9.0);
+        }
+    }
+
+    float3 lit = albedo * (ambient + direct * shadow);
 
     float distanceToCamera = distance(CameraPosition, input.WorldPosition);
     float fog = smoothstep(145.0, 285.0, distanceToCamera);
@@ -138,6 +174,35 @@ float4 PSMain(PSInput input) : COLOR0
     float3 mapped = ToneMap(lit * 1.06);
     float3 gammaCorrected = pow(max(mapped, 0.001), 1.0 / 2.2);
     return float4(gammaCorrected, alpha);
+}
+
+struct ShadowPSInput
+{
+    float4 Position : POSITION0;
+    float Depth : TEXCOORD0;
+};
+
+ShadowPSInput ShadowVS(VSInput input)
+{
+    ShadowPSInput output;
+    float4 clipPosition = mul(float4(input.Position.xyz, 1.0), LightViewProjection);
+    output.Position = clipPosition;
+    output.Depth = clipPosition.z / max(clipPosition.w, 0.0001);
+    return output;
+}
+
+float4 ShadowPS(ShadowPSInput input) : COLOR0
+{
+    return saturate(input.Depth).xxxx;
+}
+
+technique ShadowDepth
+{
+    pass P0
+    {
+        VertexShader = compile VS_SHADERMODEL ShadowVS();
+        PixelShader = compile PS_SHADERMODEL ShadowPS();
+    }
 }
 
 technique HyperCraft
