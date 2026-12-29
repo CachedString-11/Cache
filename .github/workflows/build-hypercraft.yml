@@ -60,6 +60,7 @@ jobs:
       - name: Launch game and capture Direct3D frame
         shell: pwsh
         run: |
+          Write-Host "Testing commit: $env:GITHUB_SHA"
           $outDir = Join-Path $env:GITHUB_WORKSPACE "test-output"
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
           $env:HYPERCRAFT_TEST_OUTPUT = $outDir
