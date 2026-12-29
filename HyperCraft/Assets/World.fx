@@ -139,13 +139,26 @@ float4 PSMain(PSInput input) : COLOR0
 
     float3 lit = albedo * (ambient + direct * shadow);
 
+    // Material-aware highlights: polished stone and snow catch the sun;
+    // foliage and soil stay broad and matte.
+    float materialTile = floor(input.TexCoord.x * 20.0);
+    float3 halfVector = normalize(lightDirection + viewDirection);
+    bool crispMaterial = materialTile == 3.0 || materialTile == 7.0 || materialTile == 8.0;
+    float specularPower = crispMaterial ? 52.0 : 18.0;
+    float specularStrength = crispMaterial ? 0.15 : 0.018;
+    float sunSpecular = pow(saturate(dot(normal, halfVector)), specularPower)
+                      * specularStrength * nDotL * shadow;
+    lit += sunSpecular * float3(1.0, 0.91, 0.73);
+
     // Warm emissive response for lantern glass in atlas tile 18.
     if (input.TexCoord.x > (18.0 / 20.0) && input.TexCoord.x < (19.0 / 20.0))
         lit += float3(1.45, 0.86, 0.28) * albedo;
 
     float distanceToCamera = distance(CameraPosition, input.WorldPosition);
-    float fog = smoothstep(145.0, 285.0, distanceToCamera);
+    float fog = smoothstep(118.0, 270.0, distanceToCamera);
     float3 fogColorLinear = pow(max(FogColor, 0.001), 2.2);
+    float altitudeHaze = saturate((input.WorldPosition.y - 30.0) / 70.0) * 0.10;
+    lit = lerp(lit, fogColorLinear, altitudeHaze);
 
     float alpha = 1.0;
     if (WaterMode > 0.5)
@@ -189,7 +202,7 @@ float4 PSMain(PSInput input) : COLOR0
 
     lit = lerp(lit, fogColorLinear, fog * 0.78);
     float luminance = dot(lit, float3(0.2126, 0.7152, 0.0722));
-    lit = lerp(luminance.xxx, lit, 0.88);
+    lit = lerp(luminance.xxx, lit, 0.94);
     float3 mapped = ToneMap(lit * 1.06);
     float3 gammaCorrected = pow(max(mapped, 0.001), 1.0 / 2.2);
     return float4(gammaCorrected, alpha);
