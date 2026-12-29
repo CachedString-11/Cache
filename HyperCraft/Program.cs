@@ -140,6 +140,7 @@ internal sealed class HyperCraftGame : Game
         };
         Content.RootDirectory = "Content";
         IsMouseVisible = SmokeTest;
+        showHud = !SmokeTest;
         IsFixedTimeStep = false;
         Window.Title = "HyperCraft";
     }
@@ -1583,7 +1584,7 @@ internal sealed class HyperCraftGame : Game
             }
         }
 
-        if (showHud || SmokeTest)
+        if (showHud)
             DrawHud(width, height);
 
         if (SmokeTest && !screenshotTaken && elapsed >= 2.5f)
