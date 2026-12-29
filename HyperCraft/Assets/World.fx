@@ -61,6 +61,13 @@ float3 ToneMap(float3 color)
                     (color * (2.43 * color + 0.59) + 0.14));
 }
 
+float Hash31(float3 p)
+{
+    float3 q = frac(p * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return frac((q.x + q.y) * q.z);
+}
+
 float4 PSMain(PSInput input) : COLOR0
 {
     float3 normal = normalize(input.Normal);
@@ -73,6 +80,10 @@ float4 PSMain(PSInput input) : COLOR0
                           float3(0.40, 0.48, 0.54), hemisphere);
     float3 direct = float3(1.0, 0.94, 0.82) * (nDotL * 1.02);
     float3 albedo = pow(max(input.Color.rgb, 0.001), 2.2);
+    float fineGrain = Hash31(floor(input.WorldPosition * 2.8));
+    float broadGrain = Hash31(floor(input.WorldPosition * 0.55));
+    float textureVariation = lerp(0.945, 1.055, fineGrain) * lerp(0.98, 1.02, broadGrain);
+    albedo *= textureVariation;
     float3 lit = albedo * (ambient + direct);
 
     float distanceToCamera = distance(CameraPosition, input.WorldPosition);
