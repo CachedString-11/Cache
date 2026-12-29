@@ -321,11 +321,11 @@ internal sealed class HyperCraftGame : Game
             }
 
             // A shallow meandering stream drains the lake into the foreground valley.
-            if (streamDistance < 12.5f && z < WorldSize - 2)
+            if (streamDistance < 18.0f && z < WorldSize - 2)
             {
-                // Wide, eased bank profile merges the stream into the surrounding hillside.
-                float t = streamDistance / 12.5f;
-                float channelBed = 10.5f + MathF.Pow(t, 1.8f) * 17.0f;
+                // Long, eased floodplain profile avoids a sharp snap back to untouched hillside.
+                float t = streamDistance / 18.0f;
+                float channelBed = 10.5f + MathF.Pow(t, 1.8f) * 20.0f;
                 h = Math.Min(h, (int)MathF.Round(channelBed));
             }
 
