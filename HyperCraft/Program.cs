@@ -15,6 +15,9 @@ internal static class Program
     private static void Main(string[] args)
     {
         HyperCraftGame.SmokeTest = args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase);
+        int sceneArgument = Array.FindIndex(args, a => a.Equals("--scene", StringComparison.OrdinalIgnoreCase));
+        if (sceneArgument >= 0 && sceneArgument + 1 < args.Length)
+            HyperCraftGame.InitialScene = args[sceneArgument + 1];
         try
         {
             using var game = new HyperCraftGame();
@@ -33,6 +36,35 @@ internal static class Program
 internal sealed class HyperCraftGame : Game
 {
     public static bool SmokeTest { get; set; }
+    public static string InitialScene { get; set; } = "sunset";
+
+    private readonly record struct LightingProfile(
+        string Name, Vector3 SunUp, Color SkyTop, Color SkyHorizon, Color Fog,
+        Color CloudTint, Color OrbColor, Color GlowColor, Vector3 AmbientTint,
+        Vector3 SunColor, float SunIntensity, float OrbX, float OrbY, bool ShowOrb, bool ShowStars);
+
+    private static readonly LightingProfile[] LightingProfiles =
+    [
+        new("sunrise", Vector3.Normalize(new Vector3(-.62f, .20f, -.76f)),
+            new Color(57, 67, 119), new Color(255, 160, 119), new Color(190, 126, 124),
+            new Color(255, 210, 190, 142), new Color(255, 224, 183), new Color(255, 126, 100),
+            new Vector3(1.02f, .79f, .73f), new Vector3(1.0f, .55f, .34f), .62f, .22f, .43f, true, false),
+        new("sunset", Vector3.Normalize(new Vector3(.62f, .16f, .77f)),
+            new Color(55, 59, 119), new Color(255, 135, 99), new Color(190, 105, 105),
+            new Color(255, 188, 169, 145), new Color(255, 220, 169), new Color(255, 104, 83),
+            new Vector3(1.08f, .72f, .69f), new Vector3(1.0f, .43f, .22f), .78f, .78f, .42f, true, false),
+        new("day", Vector3.Normalize(new Vector3(.38f, .88f, .28f)),
+            new Color(48, 108, 174), new Color(183, 216, 233), new Color(119, 166, 194),
+            new Color(255, 255, 255, 128), new Color(255, 246, 221), new Color(255, 219, 164),
+            new Vector3(1.0f, 1.0f, 1.0f), new Vector3(1.0f, .94f, .82f), 1.05f, .77f, .16f, true, false),
+        new("night", Vector3.Normalize(new Vector3(-.18f, .96f, .22f)),
+            new Color(7, 12, 31), new Color(25, 37, 69), new Color(18, 27, 51),
+            new Color(127, 150, 196, 92), new Color(214, 228, 255), new Color(93, 132, 205),
+            new Vector3(.63f, .73f, 1.04f), new Vector3(.40f, .52f, .92f), 0f, .78f, .20f, true, true)
+    ];
+
+    private int lightingIndex = 1;
+    private LightingProfile Lighting => LightingProfiles[lightingIndex];
 
     private const int WorldSize = 160;
     private const int WorldHeight = 56;
@@ -88,6 +120,11 @@ internal sealed class HyperCraftGame : Game
 
     public HyperCraftGame()
     {
+        lightingIndex = Array.FindIndex(LightingProfiles,
+            p => p.Name.Equals(InitialScene, StringComparison.OrdinalIgnoreCase));
+        if (lightingIndex < 0)
+            lightingIndex = 1;
+
         graphics = new GraphicsDeviceManager(this)
         {
             PreferredBackBufferWidth = SmokeTest ? 1280 : 1440,
@@ -1097,6 +1134,8 @@ internal sealed class HyperCraftGame : Game
 
         if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.F1))
             showHud = !showHud;
+        if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.F2))
+            lightingIndex = (lightingIndex + 1) % LightingProfiles.Length;
 
         if (Pressed(keyboard, previousKeyboard, Keys.D1)) selectedBlock = 1;
         if (Pressed(keyboard, previousKeyboard, Keys.D2)) selectedBlock = 2;
@@ -1193,7 +1232,7 @@ internal sealed class HyperCraftGame : Game
 
     protected override void Draw(GameTime gameTime)
     {
-        Vector3 lightDirection = Vector3.Normalize(new Vector3(.42f, 1f, .30f));
+        Vector3 lightDirection = Lighting.SunUp;
         Vector3 lightTarget = new(WorldSize * .5f, 19f, WorldSize * .5f);
         Vector3 lightPosition = lightTarget + lightDirection * 230f;
         Matrix lightView = Matrix.CreateLookAt(lightPosition, lightTarget, Vector3.Up);
@@ -1259,8 +1298,13 @@ internal sealed class HyperCraftGame : Game
         worldEffect.Parameters["CameraPosition"].SetValue(camera);
         worldEffect.Parameters["BlockAtlas"].SetValue(blockAtlas);
         worldEffect.Parameters["ShadowMap"].SetValue(shadowTarget);
-        worldEffect.Parameters["SunDirection"].SetValue(Vector3.Normalize(new Vector3(-.42f, -1f, -.3f)));
-        worldEffect.Parameters["FogColor"].SetValue(new Vector3(.34f, .57f, .78f));
+        worldEffect.Parameters["SunDirection"].SetValue(-Lighting.SunUp);
+        worldEffect.Parameters["FogColor"].SetValue(ColorToVector3(Lighting.Fog));
+        worldEffect.Parameters["AmbientTint"].SetValue(Lighting.AmbientTint);
+        worldEffect.Parameters["SunColor"].SetValue(Lighting.SunColor);
+        worldEffect.Parameters["SunIntensity"].SetValue(Lighting.SunIntensity);
+        worldEffect.Parameters["SkyHorizonColor"].SetValue(ColorToVector3(Lighting.SkyHorizon));
+        worldEffect.Parameters["SkyZenithColor"].SetValue(ColorToVector3(Lighting.SkyTop));
         worldEffect.Parameters["Time"].SetValue(elapsed);
         worldEffect.Parameters["WaterMode"].SetValue(water ? 1f : 0f);
     }
@@ -1308,65 +1352,105 @@ internal sealed class HyperCraftGame : Game
         if (spriteBatch == null || pixel == null)
             return;
 
+        LightingProfile scene = Lighting;
         spriteBatch.Begin(
-            SpriteSortMode.Deferred,
-            BlendState.Opaque,
-            SamplerState.PointClamp,
-            DepthStencilState.None,
-            RasterizerState.CullNone);
+            SpriteSortMode.Deferred, BlendState.Opaque, SamplerState.PointClamp,
+            DepthStencilState.None, RasterizerState.CullNone);
 
-        Color top = new(57, 111, 171);
-        Color horizon = new(164, 205, 225);
-        const int bands = 56;
+        const int bands = 96;
         for (int i = 0; i < bands; i++)
         {
             float t = i / (float)(bands - 1);
             float curved = t * t * (3f - 2f * t);
+            float horizonBlend = MathF.Pow(curved, scene.Name == "sunset" ? .72f : 1.0f);
             Color band = new(
-                (byte)MathHelper.Lerp(top.R, horizon.R, curved),
-                (byte)MathHelper.Lerp(top.G, horizon.G, curved),
-                (byte)MathHelper.Lerp(top.B, horizon.B, curved));
+                (byte)MathHelper.Lerp(scene.SkyTop.R, scene.SkyHorizon.R, horizonBlend),
+                (byte)MathHelper.Lerp(scene.SkyTop.G, scene.SkyHorizon.G, horizonBlend),
+                (byte)MathHelper.Lerp(scene.SkyTop.B, scene.SkyHorizon.B, horizonBlend));
             int y0 = i * height / bands;
             int y1 = (i + 1) * height / bands + 1;
             DrawRect(0, y0, width, y1 - y0, band);
         }
-
         spriteBatch.End();
 
         spriteBatch.Begin(
-            SpriteSortMode.Deferred,
-            BlendState.AlphaBlend,
-            SamplerState.PointClamp,
-            DepthStencilState.None,
-            RasterizerState.CullNone);
-        int sunX = (int)(width * .77f);
-        int sunY = (int)(height * .19f);
-        DrawSunHalo(sunX, sunY, 46, new Color(255, 189, 120, 13));
-        DrawSunHalo(sunX, sunY, 29, new Color(255, 204, 139, 26));
-        DrawSunHalo(sunX, sunY, 13, new Color(255, 224, 167, 238));
-        spriteBatch.End();
+            SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+            DepthStencilState.None, RasterizerState.CullNone);
 
-        spriteBatch.Begin(
-            SpriteSortMode.Deferred,
-            BlendState.AlphaBlend,
-            SamplerState.LinearClamp,
-            DepthStencilState.None,
-            RasterizerState.CullNone);
-        if (cloudTexture != null)
+        if (scene.ShowStars)
         {
-            int cloudHeight = (int)(height * .36f);
-            var cloudRect = new Rectangle(0, (int)(height * .04f), width, cloudHeight);
-            spriteBatch.Draw(cloudTexture, cloudRect, new Color(255, 255, 255, 132));
+            for (int i = 0; i < 190; i++)
+            {
+                float sx = Hash01(i * 31 + 17, i * 13 + 5) * width;
+                float sy = Hash01(i * 19 + 71, i * 29 + 11) * height * .58f;
+                int twinkle = 65 + (int)(Hash01(i * 7 + 1, i * 23 + 9) * 135);
+                int size = i % 13 == 0 ? 2 : 1;
+                DrawRect((int)sx, (int)sy, size, size,
+                    new Color(190, 213, 255, twinkle));
+            }
+        }
+
+        int orbX = (int)(width * scene.OrbX);
+        int orbY = (int)(height * scene.OrbY);
+        if (scene.Name == "sunset")
+        {
+            DrawGlowEllipse(orbX, (int)(height * .59f), 360, 150, new Color(255, 103, 77, 20));
+            DrawGlowEllipse(orbX, (int)(height * .59f), 250, 105, new Color(255, 141, 91, 24));
+            DrawGlowEllipse(orbX, orbY, 142, 70, new Color(255, 114, 82, 35));
+            DrawSunHalo(orbX, orbY, 54, new Color(255, 107, 79, 22));
+            DrawSunHalo(orbX, orbY, 34, new Color(255, 153, 100, 48));
+        }
+        else if (scene.Name == "sunrise")
+        {
+            DrawGlowEllipse(orbX, (int)(height * .60f), 320, 130, new Color(255, 154, 119, 25));
+            DrawSunHalo(orbX, orbY, 48, new Color(255, 144, 112, 26));
+            DrawSunHalo(orbX, orbY, 29, new Color(255, 203, 154, 54));
+        }
+        else if (scene.Name == "day")
+        {
+            DrawSunHalo(orbX, orbY, 54, new Color(255, 210, 150, 14));
+            DrawSunHalo(orbX, orbY, 31, new Color(255, 224, 167, 35));
+        }
+        else
+        {
+            DrawSunHalo(orbX, orbY, 62, new Color(99, 139, 220, 15));
+            DrawSunHalo(orbX, orbY, 39, new Color(133, 165, 231, 25));
+        }
+
+        if (scene.ShowOrb)
+        {
+            int orbRadius = scene.Name == "sunset" ? 19 : scene.Name == "sunrise" ? 16 : scene.Name == "night" ? 12 : 14;
+            DrawSunHalo(orbX, orbY, orbRadius, scene.OrbColor);
+            if (scene.Name == "night")
+                DrawSunHalo(orbX - 4, orbY - 3, 10, new Color(236, 242, 255, 255));
         }
         spriteBatch.End();
 
         spriteBatch.Begin(
-            SpriteSortMode.Deferred,
-            BlendState.AlphaBlend,
-            SamplerState.PointClamp,
-            DepthStencilState.None,
-            RasterizerState.CullNone);
+            SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
+            DepthStencilState.None, RasterizerState.CullNone);
+        if (cloudTexture != null)
+        {
+            int cloudHeight = (int)(height * .39f);
+            var cloudRect = new Rectangle(0, (int)(height * .045f), width, cloudHeight);
+            spriteBatch.Draw(cloudTexture, cloudRect, scene.CloudTint);
+        }
         spriteBatch.End();
+    }
+
+    private static Vector3 ColorToVector3(Color color) =>
+        new(color.R / 255f, color.G / 255f, color.B / 255f);
+
+    private void DrawGlowEllipse(int centerX, int centerY, int radiusX, int radiusY, Color color)
+    {
+        for (int y = -radiusY; y <= radiusY; y++)
+        {
+            float normalizedY = y / (float)radiusY;
+            int halfWidth = (int)(radiusX * MathF.Sqrt(Math.Max(0f, 1f - normalizedY * normalizedY)));
+            byte alpha = (byte)(color.A * (1f - MathF.Abs(normalizedY) * .42f));
+            DrawRect(centerX - halfWidth, centerY + y, halfWidth * 2 + 1, 1,
+                new Color(color.R, color.G, color.B, alpha));
+        }
     }
 
     private Texture2D CreateCloudTexture()
@@ -1463,7 +1547,9 @@ internal sealed class HyperCraftGame : Game
         for (int y = -radius; y <= radius; y++)
         {
             int halfWidth = (int)MathF.Sqrt(Math.Max(0, radius * radius - y * y));
-            DrawRect(centerX - halfWidth, centerY + y, halfWidth * 2 + 1, 1, color);
+            byte alpha = (byte)(color.A * (1f - MathF.Abs(y) / (float)Math.Max(1, radius) * .20f));
+            DrawRect(centerX - halfWidth, centerY + y, halfWidth * 2 + 1, 1,
+                new Color(color.R, color.G, color.B, alpha));
         }
     }
 
@@ -1482,11 +1568,11 @@ internal sealed class HyperCraftGame : Game
         DrawRect(18, 18, 270, 70, new Color(9, 18, 29, 190));
         DrawRect(18, 18, 4, 70, new Color(108, 194, 143));
         DrawText("HYPERCRAFT", 32, 25, 3, new Color(245, 250, 255));
-        DrawText("WORLD 01  /  BUILD MODE", 32, 53, 2, new Color(155, 204, 225));
+        DrawText("WORLD 01  /  " + Lighting.Name, 32, 53, 2, new Color(155, 204, 225));
 
         DrawRect(18, 98, 390, 54, new Color(9, 18, 29, 150));
         DrawText("WASD MOVE  MOUSE LOOK  SHIFT RUN", 28, 106, 2, new Color(231, 242, 249));
-        DrawText("SPACE UP  CTRL DOWN  F1 HUD  F MOUSE", 28, 130, 2, new Color(190, 211, 227));
+        DrawText("SPACE UP  CTRL DOWN  F2 TIME  F1 HUD", 28, 130, 2, new Color(190, 211, 227));
 
         int slotSize = 46;
         int gap = 5;
@@ -1570,7 +1656,7 @@ internal sealed class HyperCraftGame : Game
     {
         string output = Environment.GetEnvironmentVariable("HYPERCRAFT_TEST_OUTPUT") ?? Environment.CurrentDirectory;
         Directory.CreateDirectory(output);
-        string imagePath = Path.Combine(output, "HyperCraft-smoke.png");
+        string imagePath = Path.Combine(output, "HyperCraft-" + Lighting.Name + ".png");
 
         try
         {
@@ -1601,6 +1687,8 @@ internal sealed class HyperCraftGame : Game
             WriteSmokeLog("renderer: MonoGame WindowsDX / Direct3D 11");
             WriteSmokeLog("adapter: " + GraphicsDevice.Adapter.Description);
             WriteSmokeLog("shader: HLSL .fx compiled by MGFXC DirectX_11 profile");
+            WriteSmokeLog("scene: " + Lighting.Name);
+            WriteSmokeLog("sun_intensity: " + Lighting.SunIntensity);
             WriteSmokeLog("graphics_profile: " + GraphicsDevice.GraphicsProfile);
             WriteSmokeLog("terrain_primitives: " + terrainPrimitiveCount);
             WriteSmokeLog("water_primitives: " + waterPrimitiveCount);
@@ -1611,8 +1699,8 @@ internal sealed class HyperCraftGame : Game
 
             bool passed = terrainPrimitiveCount > 1000 && changed > 100_000 && colors.Count > 40;
             WriteSmokeLog(passed
-                ? "VISUAL_TEST_PASSED: terrain and shader produced a varied rendered frame."
-                : "VISUAL_TEST_FAILED: framebuffer is blank, flat, or the terrain mesh is missing.");
+                ? "VISUAL_TEST_PASSED: " + Lighting.Name + " terrain, sky and lighting rendered."
+                : "VISUAL_TEST_FAILED: " + Lighting.Name + " framebuffer is blank, flat, or the terrain mesh is missing.");
             if (!passed)
                 Environment.ExitCode = 1;
         }
