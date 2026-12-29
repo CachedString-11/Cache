@@ -180,6 +180,7 @@ struct ShadowPSInput
 {
     float4 Position : POSITION0;
     float Depth : TEXCOORD0;
+    float2 TexCoord : TEXCOORD1;
 };
 
 ShadowPSInput ShadowVS(VSInput input)
@@ -188,11 +189,15 @@ ShadowPSInput ShadowVS(VSInput input)
     float4 clipPosition = mul(float4(input.Position.xyz, 1.0), LightViewProjection);
     output.Position = clipPosition;
     output.Depth = clipPosition.z / max(clipPosition.w, 0.0001);
+    output.TexCoord = input.TexCoord;
     return output;
 }
 
 float4 ShadowPS(ShadowPSInput input) : COLOR0
 {
+    float4 material = tex2D(BlockAtlasSampler, input.TexCoord);
+    if (input.TexCoord.x > (10.0 / 12.0))
+        clip(material.a - 0.42);
     return saturate(input.Depth).xxxx;
 }
 
