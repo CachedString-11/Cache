@@ -39,11 +39,12 @@ PSInput VSMain(VSInput input)
     {
         float waveA = position.x * 0.19 + Time * 1.15;
         float waveB = position.z * 0.16 - Time * 0.82;
-        position.y += sin(waveA) * 0.10 + cos(waveB) * 0.08;
+        float crossWave = (position.x + position.z) * 0.105 + Time * 0.72;
+        position.y += sin(waveA) * 0.16 + cos(waveB) * 0.12 + sin(crossWave) * 0.045;
         normal = normalize(float3(
-            -cos(waveA) * 0.019,
+            -cos(waveA) * 0.031 - cos(crossWave) * 0.005,
             1.0,
-            sin(waveB) * 0.013));
+            sin(waveB) * 0.022 - cos(crossWave) * 0.005));
     }
 
     float4 worldPosition = mul(float4(position, 1.0), World);
@@ -93,15 +94,21 @@ float4 PSMain(PSInput input) : COLOR0
     float alpha = 1.0;
     if (WaterMode > 0.5)
     {
-        float fresnel = pow(1.0 - saturate(dot(normal, viewDirection)), 5.0);
+        float fresnel = pow(1.0 - saturate(dot(normal, viewDirection)), 4.0);
         float3 halfVector = normalize(lightDirection + viewDirection);
-        float specular = pow(saturate(dot(normal, halfVector)), 72.0);
-        float3 deepWater = float3(0.018, 0.19, 0.30);
-        float3 shallowWater = float3(0.045, 0.39, 0.53);
-        lit = lerp(deepWater, shallowWater, saturate(nDotL * 0.65 + 0.28));
-        lit += fresnel * float3(0.27, 0.46, 0.58);
-        lit += specular * float3(1.0, 0.91, 0.72) * 0.9;
-        alpha = 0.84;
+        float specular = pow(saturate(dot(normal, halfVector)), 96.0);
+
+        float rippleA = sin(input.WorldPosition.x * 0.48 + input.WorldPosition.z * 0.22 + Time * 1.8);
+        float rippleB = cos(input.WorldPosition.z * 0.57 - input.WorldPosition.x * 0.19 - Time * 1.35);
+        float ripple = rippleA * rippleB;
+        float shimmer = smoothstep(0.62, 0.96, ripple) * 0.18;
+
+        float3 deepWater = float3(0.012, 0.105, 0.19);
+        float3 shallowWater = float3(0.025, 0.29, 0.41);
+        lit = lerp(deepWater, shallowWater, saturate(nDotL * 0.58 + 0.25));
+        lit += fresnel * float3(0.22, 0.42, 0.58);
+        lit += (specular * 0.78 + shimmer) * float3(0.92, 0.96, 1.0);
+        alpha = 0.91;
     }
     else
     {
