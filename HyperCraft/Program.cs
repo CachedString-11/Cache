@@ -1732,7 +1732,7 @@ internal sealed class HyperCraftGame : Game
         // Cloud layers are drawn before the sun and moon so the celestial discs
         // remain crisp instead of looking like hollow rings through pale cloud.
         spriteBatch.Begin(
-            SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
+            SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.LinearClamp,
             DepthStencilState.None, RasterizerState.CullNone);
         if (cloudTexture != null)
         {
@@ -1743,7 +1743,7 @@ internal sealed class HyperCraftGame : Game
         spriteBatch.End();
 
         spriteBatch.Begin(
-            SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+            SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.PointClamp,
             DepthStencilState.None, RasterizerState.CullNone);
 
         if (scene.ShowStars)
