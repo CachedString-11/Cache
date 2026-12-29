@@ -57,41 +57,46 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Launch game and capture Direct3D frame
+      - name: Launch all four time-of-day scenes and capture Direct3D frames
         shell: pwsh
         run: |
-          Write-Host "Testing commit: $env:GITHUB_SHA"
           $outDir = Join-Path $env:GITHUB_WORKSPACE "test-output"
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
           $env:HYPERCRAFT_TEST_OUTPUT = $outDir
           $exe = Join-Path $env:GITHUB_WORKSPACE "HyperCraft/bin/Release/net8.0-windows/win-x64/publish/HyperCraft.exe"
-          $process = Start-Process -FilePath $exe -ArgumentList @("--smoke-test") -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru
-          try {
-            if (!$process.WaitForExit(90000)) {
-              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-              throw "HyperCraft did not finish its Direct3D screenshot test within 90 seconds."
+          $scenes = @("sunrise", "sunset", "night", "day")
+
+          foreach ($scene in $scenes) {
+            Write-Host "Launching scene: $scene"
+            $process = Start-Process -FilePath $exe -ArgumentList @("--smoke-test", "--scene", $scene) -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru
+            try {
+              if (!$process.WaitForExit(90000)) {
+                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                throw "HyperCraft $scene scene did not finish its Direct3D screenshot test within 90 seconds."
+              }
+              $process.Refresh()
+              if ($process.ExitCode -ne 0) {
+                throw "HyperCraft $scene smoke test exited with code $($process.ExitCode)."
+              }
+
+              $image = Join-Path $outDir "HyperCraft-$scene.png"
+              $log = Join-Path $outDir "HyperCraft-runtime.txt"
+              if (!(Test-Path $image)) { throw "No screenshot was produced for $scene." }
+              if (!(Test-Path $log)) { throw "No runtime diagnostics were produced for $scene." }
+              $diagnostics = Get-Content $log -Raw
+              if (!$diagnostics.Contains("VISUAL_TEST_PASSED: $scene")) {
+                throw "The $scene rendered image did not pass its scene and pixel-variation checks."
+              }
+              Write-Host "$scene Direct3D screenshot and scene validation passed."
             }
-            $process.Refresh()
-            $log = Join-Path $outDir "HyperCraft-runtime.txt"
-            if (Test-Path $log) { Get-Content $log | Write-Host }
-            if ($process.ExitCode -ne 0) {
-              throw "HyperCraft smoke test exited with code $($process.ExitCode)."
+            finally {
+              if (!$process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
             }
-          }
-          finally {
-            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
           }
 
-          $image = Join-Path $outDir "HyperCraft-smoke.png"
-          $log = Join-Path $outDir "HyperCraft-runtime.txt"
-          if (!(Test-Path $image)) { throw "No Direct3D screenshot was produced." }
-          if (!(Test-Path $log)) { throw "No runtime diagnostics were produced." }
-          $diagnostics = Get-Content $log -Raw
-          if (!$diagnostics.Contains("VISUAL_TEST_PASSED")) {
-            throw "The rendered image did not pass its scene and pixel-variation checks."
-          }
-          Write-Host "Direct3D screenshot and scene validation passed."
-
+          $images = @(Get-ChildItem $outDir -Filter "HyperCraft-*.png")
+          if ($images.Count -ne 4) { throw "Expected four scene screenshots; found $($images.Count)." }
+          Write-Host "All four time-of-day frames passed."
       - name: Upload screenshot and runtime diagnostics
         if: always()
         uses: actions/upload-artifact@v4
