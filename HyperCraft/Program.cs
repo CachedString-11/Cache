@@ -98,6 +98,9 @@ internal sealed class HyperCraftGame : Game
     private bool mouseCaptured = true;
     private bool showHud = true;
     private bool screenshotTaken;
+    private bool worldDirty = true;
+    private string statusMessage = string.Empty;
+    private float statusMessageTimer;
     private KeyboardState previousKeyboard;
     private MouseState previousMouse;
     private int mouseCenterX = 640;
@@ -169,6 +172,11 @@ internal sealed class HyperCraftGame : Game
             SurfaceFormat.Single, DepthFormat.Depth24);
 
         BuildWorld();
+        if (TryLoadWorld())
+        {
+            statusMessage = "WORLD LOADED";
+            statusMessageTimer = 3f;
+        }
         BuildSunlightMap();
         RebuildMeshes();
     }
@@ -1114,12 +1122,20 @@ internal sealed class HyperCraftGame : Game
     {
         float dt = (float)Math.Min(gameTime.ElapsedGameTime.TotalSeconds, .05);
         elapsed += dt;
+        if (statusMessageTimer > 0f)
+        {
+            statusMessageTimer -= dt;
+            if (statusMessageTimer <= 0f)
+                statusMessage = string.Empty;
+        }
 
         KeyboardState keyboard = Keyboard.GetState();
         MouseState mouse = Mouse.GetState();
 
         if (keyboard.IsKeyDown(Keys.Escape))
         {
+            if (worldDirty && !SmokeTest)
+                SaveWorld();
             Exit();
             return;
         }
@@ -1136,6 +1152,12 @@ internal sealed class HyperCraftGame : Game
             showHud = !showHud;
         if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.F2))
             lightingIndex = (lightingIndex + 1) % LightingProfiles.Length;
+
+        if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.F5))
+            SaveWorld();
+
+        if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.F9))
+            LoadWorld();
 
         if (Pressed(keyboard, previousKeyboard, Keys.D1)) selectedBlock = 1;
         if (Pressed(keyboard, previousKeyboard, Keys.D2)) selectedBlock = 2;
@@ -1225,9 +1247,140 @@ internal sealed class HyperCraftGame : Game
                 blocks[x, y, z] = 0;
             }
 
+            worldDirty = true;
+            statusMessage = "UNSAVED CHANGES";
+            statusMessageTimer = 2.5f;
             RebuildMeshes();
             return;
         }
+    }
+
+    private static string WorldSavePath
+    {
+        get
+        {
+            string folder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "HyperCraft");
+            return Path.Combine(folder, "World01.hcw");
+        }
+    }
+
+    private void SaveWorld()
+    {
+        string path = WorldSavePath;
+        string? folder = Path.GetDirectoryName(path);
+        if (string.IsNullOrEmpty(folder))
+            return;
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            string temporary = path + ".tmp";
+            using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var writer = new BinaryWriter(stream))
+            {
+                writer.Write("HYPERCRAFT_WORLD");
+                writer.Write(1);
+                writer.Write(WorldSize);
+                writer.Write(WorldHeight);
+
+                for (int x = 0; x < WorldSize; x++)
+                for (int y = 0; y < WorldHeight; y++)
+                for (int z = 0; z < WorldSize; z++)
+                    writer.Write(blocks[x, y, z]);
+
+                for (int x = 0; x < WorldSize; x++)
+                for (int z = 0; z < WorldSize; z++)
+                    writer.Write(heights[x, z]);
+
+                writer.Write(camera.X);
+                writer.Write(camera.Y);
+                writer.Write(camera.Z);
+                writer.Write(yaw);
+                writer.Write(pitch);
+                writer.Write(selectedBlock);
+                writer.Write(lightingIndex);
+            }
+
+            if (File.Exists(path))
+                File.Delete(path);
+            File.Move(temporary, path);
+            worldDirty = false;
+            statusMessage = "WORLD SAVED";
+            statusMessageTimer = 3f;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "SAVE FAILED";
+            statusMessageTimer = 4f;
+            if (!SmokeTest)
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "HyperCraft-errors.log"),
+                    DateTime.UtcNow.ToString("O") + " SAVE: " + ex + Environment.NewLine);
+        }
+    }
+
+    private bool TryLoadWorld()
+    {
+        string path = WorldSavePath;
+        if (!File.Exists(path))
+            return false;
+
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var reader = new BinaryReader(stream);
+
+            if (reader.ReadString() != "HYPERCRAFT_WORLD" ||
+                reader.ReadInt32() != 1 ||
+                reader.ReadInt32() != WorldSize ||
+                reader.ReadInt32() != WorldHeight)
+                return false;
+
+            for (int x = 0; x < WorldSize; x++)
+            for (int y = 0; y < WorldHeight; y++)
+            for (int z = 0; z < WorldSize; z++)
+                blocks[x, y, z] = reader.ReadByte();
+
+            for (int x = 0; x < WorldSize; x++)
+            for (int z = 0; z < WorldSize; z++)
+                heights[x, z] = reader.ReadInt32();
+
+            camera = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+            yaw = reader.ReadSingle();
+            pitch = Math.Clamp(reader.ReadSingle(), -82f, 82f);
+            selectedBlock = Math.Clamp(reader.ReadInt32(), 1, 6);
+            lightingIndex = Math.Clamp(reader.ReadInt32(), 0, LightingProfiles.Length - 1);
+            camera.X = Math.Clamp(camera.X, 1f, WorldSize - 1f);
+            camera.Y = Math.Clamp(camera.Y, 2f, WorldHeight - 1f);
+            camera.Z = Math.Clamp(camera.Z, 1f, WorldSize - 1f);
+            worldDirty = false;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "SAVE FILE INVALID";
+            statusMessageTimer = 4f;
+            if (!SmokeTest)
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "HyperCraft-errors.log"),
+                    DateTime.UtcNow.ToString("O") + " LOAD: " + ex + Environment.NewLine);
+            return false;
+        }
+    }
+
+    private void LoadWorld()
+    {
+        if (!TryLoadWorld())
+        {
+            statusMessage = "NO VALID SAVE";
+            statusMessageTimer = 3f;
+            return;
+        }
+
+        BuildSunlightMap();
+        RebuildMeshes();
+        statusMessage = "WORLD LOADED";
+        statusMessageTimer = 3f;
     }
 
     protected override void Draw(GameTime gameTime)
