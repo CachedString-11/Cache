@@ -664,15 +664,15 @@ internal sealed class HyperCraftGame : Game
         for (int row = 0; row < left.Length; row++)
         {
             byte alpha = row >= 5 ? (byte)(color.A * .78f) : color.A;
-            Color rowColor = new(color.R, color.G, color.B, alpha);
+            Color rowColor = new((int)color.R, (int)color.G, (int)color.B, (int)alpha);
             DrawRect(x + left[row] * s, y + row * s, width[row] * s, s + 1, rowColor);
         }
 
-        Color highlight = new(255, 255, 255, (byte)Math.Min(220, color.A + 45));
+        Color highlight = new(255, 255, 255, (int)Math.Min(220, color.A + 45));
         DrawRect(x + 8 * s, y + 2 * s, 7 * s, s, highlight);
         DrawRect(x + 18 * s, y + 3 * s, 6 * s, s, highlight);
 
-        Color underside = new(147, 177, 199, (byte)(color.A * .48f));
+        Color underside = new(147, 177, 199, (int)(color.A * .48f));
         DrawRect(x + 7 * s, y + 6 * s, 17 * s, s, underside);
     }
 
