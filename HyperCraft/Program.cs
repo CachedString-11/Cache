@@ -42,7 +42,7 @@ internal sealed class HyperCraftGame : Game
     private readonly int[,] heights = new int[WorldSize, WorldSize];
     private readonly float[,] sunlight = new float[WorldSize, WorldSize];
     private const int AtlasTileSize = 16;
-    private const int AtlasColumns = 10;
+    private const int AtlasColumns = 12;
     private readonly List<TerrainVertex> terrainVertices = new(900_000);
     private readonly List<TerrainVertex> waterVertices = new(12_000);
 
@@ -152,8 +152,27 @@ internal sealed class HyperCraftGame : Game
                 6 => TextureNoise(new Color(48, 112, 52), n, 54),       // leaves
                 7 => TextureNoise(new Color(226, 237, 244), n, 15),     // snow
                 8 => TextureNoise(new Color(133, 139, 140), n, 30),     // rock
-                _ => TextureNoise(new Color(150, 107, 61), n, 22)       // log end
+                9 => TextureNoise(new Color(150, 107, 61), n, 22),      // log end
+                _ => new Color(0, 0, 0, 0)
             };
+
+            if (tile == 10)
+            {
+                bool blade = (x == 4 && y >= 5) || (x == 5 && y >= 2) ||
+                             (x == 8 && y >= 6) || (x == 9 && y >= 3) ||
+                             (x == 11 && y >= 8) || (x == 6 && y >= 8);
+                if (blade)
+                    color = new Color(67 + (int)(n * 28), 129 + (int)(n * 42), 48 + (int)(n * 20), 255);
+            }
+            else if (tile == 11)
+            {
+                bool stem = (x == 7 && y >= 7) || (x == 6 && y == 11) || (x == 8 && y == 10);
+                bool petal = y <= 7 && Math.Abs(x - 7) + Math.Abs(y - 5) <= 3;
+                bool center = x == 7 && y == 5;
+                if (stem) color = new Color(55, 125, 47, 255);
+                if (petal) color = new Color(238, 190 + (int)(n * 35), 66, 255);
+                if (center) color = new Color(115, 75, 35, 255);
+            }
 
             if (tile == 3 && (x == 4 || x == 11) && y > 4 && y < 13 && n2 > .38f)
                 color = new Color(87, 96, 103);
@@ -431,6 +450,21 @@ internal sealed class HyperCraftGame : Game
             }
         }
 
+        // Small crossed plant meshes give open grass fields scale and visual texture.
+        for (int x = 3; x < WorldSize - 3; x++)
+        for (int z = 3; z < WorldSize - 3; z++)
+        {
+            int y = heights[x, z];
+            if (blocks[x, y, z] != 1 || blocks[x, y + 1, z] != 0)
+                continue;
+
+            float roll = Hash01(x * 19 + 5, z * 23 + 11);
+            if (roll > .885f)
+                AddPlantCross(terrainVertices, x, y + 1, z, 11);
+            else if (roll > .77f)
+                AddPlantCross(terrainVertices, x, y + 1, z, 10);
+        }
+
         UploadMesh(ref terrainBuffer, terrainVertices, out terrainPrimitiveCount);
         UploadMesh(ref waterBuffer, waterVertices, out waterPrimitiveCount);
     }
@@ -480,14 +514,55 @@ internal sealed class HyperCraftGame : Game
                     ? new Vector2(c.Z, c.Y)
                     : new Vector2(c.X, c.Y);
             Vector2 atlasUv = new(
-                (tile + localUv.X) / AtlasColumns,
-                localUv.Y);
+                (tile + .035f + localUv.X * .93f) / AtlasColumns,
+                .035f + localUv.Y * .93f);
 
             output.Add(new TerrainVertex(
                 new Vector3(x + c.X, y + c.Y, z + c.Z),
                 Tint(color, shade),
                 face.Normal,
                 atlasUv));
+        }
+    }
+
+    private void AddPlantCross(List<TerrainVertex> output, int x, int y, int z, int tile)
+    {
+        float width = tile == 11 ? .46f : .52f;
+        float height = tile == 11 ? .92f : .78f;
+        float cx = x + .5f;
+        float cz = z + .5f;
+
+        AddPlantQuad(output,
+            new Vector3(cx - width * .5f, y, cz),
+            new Vector3(cx - width * .5f, y + height, cz),
+            new Vector3(cx + width * .5f, y + height, cz),
+            new Vector3(cx + width * .5f, y, cz),
+            Vector3.UnitZ, tile);
+
+        AddPlantQuad(output,
+            new Vector3(cx, y, cz - width * .5f),
+            new Vector3(cx, y + height, cz - width * .5f),
+            new Vector3(cx, y + height, cz + width * .5f),
+            new Vector3(cx, y, cz + width * .5f),
+            Vector3.UnitX, tile);
+    }
+
+    private static void AddPlantQuad(
+        List<TerrainVertex> output, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal, int tile)
+    {
+        Vector2[] uv =
+        [
+            new((tile + .035f) / AtlasColumns, .965f),
+            new((tile + .035f) / AtlasColumns, .035f),
+            new((tile + .965f) / AtlasColumns, .035f),
+            new((tile + .965f) / AtlasColumns, .965f)
+        ];
+        Vector3[] positions = [a, b, c, d];
+
+        for (int i = 0; i < TriangleOrder.Length; i++)
+        {
+            int index = TriangleOrder[i];
+            output.Add(new TerrainVertex(positions[index], Color.White, normal, uv[index]));
         }
     }
 
