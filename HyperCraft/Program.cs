@@ -1,8 +1,7 @@
-using OpenTK.Graphics.OpenGL4;
-using OpenTK.Mathematics;
-using OpenTK.Windowing.Common;
-using OpenTK.Windowing.Desktop;
-using OpenTK.Windowing.GraphicsLibraryFramework;
+using System.Runtime.InteropServices;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 
 namespace HyperCraft;
 
@@ -13,16 +12,7 @@ internal static class Program
         HyperCraftGame.SmokeTest = args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase);
         try
         {
-            var native = new NativeWindowSettings
-            {
-                ClientSize = new Vector2i(1440, 900),
-                Title = "HyperCraft",
-                APIVersion = new Version(3, 3),
-                Profile = ContextProfile.Core,
-                Flags = ContextFlags.ForwardCompatible,
-                WindowState = WindowState.Normal
-            };
-            using var game = new HyperCraftGame(GameWindowSettings.Default, native);
+            using var game = new HyperCraftGame();
             game.Run();
         }
         catch (Exception ex)
@@ -35,318 +25,673 @@ internal static class Program
     }
 }
 
-internal sealed class HyperCraftGame : GameWindow
+internal sealed class HyperCraftGame : Game
 {
     public static bool SmokeTest { get; set; }
-    private bool smokeScreenshotTaken;
-    private const int WorldX = 64, WorldZ = 64, WorldY = 48;
-    private readonly byte[,,] blocks = new byte[WorldX, WorldY, WorldZ];
-    private readonly Random random = new(90210);
-    private int vao, vbo, shader, vertexCount, width = 1440, height = 900;
-    private Matrix4 projection;
-    private Vector3 camera = new(32, 27, 48);
-    private float yaw = -90, pitch = -22;
-    private bool firstMouse = true;
-    private Vector2 lastMouse;
-    private double elapsed;
+
+    private const int WorldSize = 112;
+    private const int WorldHeight = 48;
+    private const int WaterLevel = 12;
+    private readonly GraphicsDeviceManager graphics;
+    private readonly byte[,,] blocks = new byte[WorldSize, WorldHeight, WorldSize];
+    private readonly int[,] heights = new int[WorldSize, WorldSize];
+    private readonly List<TerrainVertex> terrainVertices = new(900_000);
+    private readonly List<TerrainVertex> waterVertices = new(12_000);
+
+    private SpriteBatch? spriteBatch;
+    private Texture2D? pixel;
+    private Effect? worldEffect;
+    private VertexBuffer? terrainBuffer;
+    private VertexBuffer? waterBuffer;
+    private int terrainPrimitiveCount;
+    private int waterPrimitiveCount;
+
+    private Vector3 camera = new(WorldSize * .5f, 31f, WorldSize - 8f);
+    private float yaw = -90f;
+    private float pitch = -17f;
+    private float elapsed;
     private int selectedBlock = 1;
+    private bool mouseCaptured = true;
+    private bool showHud = true;
+    private bool screenshotTaken;
+    private KeyboardState previousKeyboard;
+    private MouseState previousMouse;
+    private int mouseCenterX = 640;
+    private int mouseCenterY = 360;
 
-    private const string VertexShader = """
-        #version 330 core
-        layout(location=0) in vec3 aPosition;
-        layout(location=1) in vec3 aNormal;
-        layout(location=2) in vec3 aColor;
-        uniform mat4 uMVP;
-        uniform mat4 uModel;
-        out vec3 vNormal;
-        out vec3 vColor;
-        out float vDistance;
-        void main() {
-            vec4 world = vec4(aPosition,1.0) * uModel;
-            gl_Position = vec4(aPosition,1.0) * uMVP;
-            vNormal = aNormal * mat3(transpose(inverse(uModel)));
-            vColor = aColor;
-            vDistance = length(world.xyz);
-        }
-        """;
+    private static readonly int[] TriangleOrder = [0, 1, 2, 0, 2, 3];
 
-    private const string FragmentShader = """
-        #version 330 core
-        in vec3 vNormal;
-        in vec3 vColor;
-        in float vDistance;
-        out vec4 FragColor;
-        uniform vec3 uLightDir;
-        uniform float uTime;
-        void main() {
-            vec3 n = normalize(vNormal);
-            float diffuse = max(dot(n, normalize(-uLightDir)), 0.0);
-            float skyBounce = 0.18 + 0.12 * max(n.y, 0.0);
-            float sun = 0.72 * diffuse;
-            vec3 lit = vColor * (skyBounce + sun);
-            float distanceFog = smoothstep(28.0, 88.0, vDistance);
-            vec3 fogColor = vec3(0.53,0.72,0.88);
-            lit = mix(lit, fogColor, distanceFog * 0.78);
-            lit = vec3(1.0) - exp(-lit * 1.18);
-            FragColor = vec4(pow(lit, vec3(1.0/2.2)), 1.0);
-        }
-        """;
+    private readonly record struct FaceDefinition(
+        int Dx, int Dy, int Dz, Vector3 Normal, Vector3[] Corners);
 
-    public HyperCraftGame(GameWindowSettings gameSettings, NativeWindowSettings nativeSettings)
-        : base(gameSettings, nativeSettings) { }
+    private static readonly FaceDefinition[] Faces =
+    [
+        new( 1, 0, 0, Vector3.UnitX,  [new(1,0,0), new(1,1,0), new(1,1,1), new(1,0,1)]),
+        new(-1, 0, 0,-Vector3.UnitX,  [new(0,0,1), new(0,1,1), new(0,1,0), new(0,0,0)]),
+        new( 0, 1, 0, Vector3.UnitY,  [new(0,1,1), new(1,1,1), new(1,1,0), new(0,1,0)]),
+        new( 0,-1, 0,-Vector3.UnitY,  [new(0,0,0), new(1,0,0), new(1,0,1), new(0,0,1)]),
+        new( 0, 0, 1, Vector3.UnitZ,  [new(1,0,1), new(1,1,1), new(0,1,1), new(0,0,1)]),
+        new( 0, 0,-1,-Vector3.UnitZ,  [new(0,0,0), new(0,1,0), new(1,1,0), new(1,0,0)])
+    ];
 
-    protected override void OnLoad()
+    public HyperCraftGame()
     {
-        base.OnLoad();
-        CursorState = CursorState.Grabbed;
-        GL.ClearColor(0.53f, 0.72f, 0.88f, 1f);
-        GL.Enable(EnableCap.DepthTest);
-        GL.Enable(EnableCap.CullFace);
-        GL.CullFace(TriangleFace.Back);
-        GL.FrontFace(FrontFaceDirection.Ccw);
-        GL.Enable(EnableCap.Multisample);
-        GL.Enable(EnableCap.FramebufferSrgb);
-        BuildWorld();
-        BuildMesh();
-        shader = CreateShader(VertexShader, FragmentShader);
-        GL.GenVertexArrays(1, out vao);
-        GL.GenBuffers(1, out vbo);
-        GL.BindVertexArray(vao);
-        GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
-        GL.BufferData(BufferTarget.ArrayBuffer, meshData.Length * sizeof(float), meshData, BufferUsageHint.StaticDraw);
-        int stride = 9 * sizeof(float);
-        GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, stride, 0);
-        GL.EnableVertexAttribArray(0);
-        GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, stride, 3 * sizeof(float));
-        GL.EnableVertexAttribArray(1);
-        GL.VertexAttribPointer(2, 3, VertexAttribPointerType.Float, false, stride, 6 * sizeof(float));
-        GL.EnableVertexAttribArray(2);
-        ResizeProjection();
+        graphics = new GraphicsDeviceManager(this)
+        {
+            PreferredBackBufferWidth = SmokeTest ? 1280 : 1440,
+            PreferredBackBufferHeight = SmokeTest ? 720 : 900,
+            SynchronizeWithVerticalRetrace = true,
+            PreferMultiSampling = true,
+            GraphicsProfile = GraphicsProfile.HiDef
+        };
+        Content.RootDirectory = "Content";
+        IsMouseVisible = SmokeTest;
+        IsFixedTimeStep = false;
+        Window.Title = "HyperCraft";
     }
 
-    private float[] meshData = [];
+    protected override void Initialize()
+    {
+        Window.Title = "HyperCraft";
+        Window.AllowUserResizing = !SmokeTest;
+        base.Initialize();
+        mouseCenterX = Math.Max(1, Window.ClientBounds.Width / 2);
+        mouseCenterY = Math.Max(1, Window.ClientBounds.Height / 2);
+        if (!SmokeTest && mouseCaptured)
+            Mouse.SetPosition(mouseCenterX, mouseCenterY);
+    }
+
+    protected override void LoadContent()
+    {
+        string effectPath = Path.Combine(AppContext.BaseDirectory, "Assets", "World.mgfxo");
+        if (!File.Exists(effectPath))
+            throw new FileNotFoundException("Compiled HLSL effect is missing. Build Assets/World.fx with MGFXC.", effectPath);
+
+        worldEffect = new Effect(GraphicsDevice, File.ReadAllBytes(effectPath));
+        spriteBatch = new SpriteBatch(GraphicsDevice);
+        pixel = new Texture2D(GraphicsDevice, 1, 1);
+        pixel.SetData([Color.White]);
+
+        BuildWorld();
+        RebuildMeshes();
+    }
 
     private void BuildWorld()
     {
-        for (int x = 0; x < WorldX; x++)
-        for (int z = 0; z < WorldZ; z++)
-        {
-            double hills = Math.Sin(x * 0.17) * 3.2 + Math.Cos(z * 0.13) * 3.0
-                         + Math.Sin((x + z) * 0.075) * 4.2
-                         + Math.Cos((x - z) * 0.21) * 1.4;
-            int top = Math.Clamp((int)(13 + hills), 5, 28);
-            for (int y = 0; y <= top; y++)
-                blocks[x, y, z] = (byte)(y == top ? 1 : y > top - 4 ? 2 : 3);
+        const int lakeX = 70;
+        const int lakeZ = 43;
+        const float lakeRadius = 14f;
 
-            if (top > 14 && (x * 13 + z * 7) % 37 == 0)
-                MakeTree(x, top + 1, z);
-        }
-        // A small reflective-looking lake basin with a bright sand edge.
-        for (int x = 37; x < 51; x++)
-        for (int z = 7; z < 22; z++)
+        for (int x = 0; x < WorldSize; x++)
+        for (int z = 0; z < WorldSize; z++)
         {
-            int ground = Surface(x, z);
-            if (ground > 0 && ground < 17)
+            float broad = FractalNoise(x / 54f, z / 54f, 4);
+            float detail = FractalNoise(x / 17f + 31f, z / 17f - 13f, 3);
+            float fine = ValueNoise(x / 6.5f, z / 6.5f);
+            int h = (int)MathF.Round(12f + broad * 8.5f + detail * 4.2f + (fine - .5f) * 2.4f);
+
+            float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
+            if (lakeDistance < lakeRadius)
             {
-                for (int y = ground; y <= 16; y++) blocks[x, y, z] = 4;
-                blocks[x, ground - 1, z] = 5;
+                float bowl = 7.2f + lakeDistance * .12f;
+                h = Math.Min(h, (int)bowl);
+            }
+
+            h = Math.Clamp(h, 5, 29);
+            heights[x, z] = h;
+
+            bool beach = lakeDistance >= lakeRadius - 1.6f && lakeDistance <= lakeRadius + 2.0f;
+            for (int y = 0; y <= h; y++)
+            {
+                if (y == h)
+                    blocks[x, y, z] = (byte)(beach ? 5 : 1);
+                else if (y >= h - 3)
+                    blocks[x, y, z] = 2;
+                else
+                    blocks[x, y, z] = 3;
+            }
+
+            if (lakeDistance < lakeRadius - .5f && h < WaterLevel - 1)
+                blocks[x, WaterLevel, z] = 4;
+        }
+
+        // Thick, irregular voxel canopies replace the floating cube-like trees.
+        for (int x = 7; x < WorldSize - 7; x += 9)
+        for (int z = 7; z < WorldSize - 7; z += 9)
+        {
+            float roll = Hash01(x * 11 + 3, z * 7 + 19);
+            float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
+            if (roll < .42f || lakeDistance < lakeRadius + 3f || heights[x, z] < 10)
+                continue;
+
+            AddTree(x, heights[x, z] + 1, z, 5 + (int)(Hash01(x, z) * 3));
+        }
+
+        // Small stone clusters break up long uninterrupted grass surfaces.
+        for (int x = 5; x < WorldSize - 5; x += 13)
+        for (int z = 5; z < WorldSize - 5; z += 13)
+        {
+            if (Hash01(x + 91, z + 17) < .63f || heights[x, z] < 17)
+                continue;
+
+            int y = heights[x, z] + 1;
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                if (dx * dx + dz * dz > 2 || blocks[x + dx, y, z + dz] != 0)
+                    continue;
+                blocks[x + dx, y, z + dz] = 8;
             }
         }
     }
 
-    private int Surface(int x, int z)
+    private void AddTree(int x, int groundY, int z, int trunkHeight)
     {
-        for (int y = WorldY - 1; y >= 0; y--)
-            if (blocks[x, y, z] != 0) return y;
-        return -1;
-    }
+        if (groundY + trunkHeight + 5 >= WorldHeight)
+            return;
 
-    private void MakeTree(int x, int y, int z)
-    {
-        if (x < 2 || z < 2 || x >= WorldX - 2 || z >= WorldZ - 2 || y + 7 >= WorldY) return;
-        for (int i = 0; i < 5; i++) blocks[x, y + i, z] = 6;
-        for (int dy = 2; dy <= 6; dy++)
-        for (int dx = -2; dx <= 2; dx++)
-        for (int dz = -2; dz <= 2; dz++)
+        for (int y = 0; y < trunkHeight; y++)
+            blocks[x, groundY + y, z] = 6;
+
+        int crownY = groundY + trunkHeight - 1;
+        for (int dy = -2; dy <= 3; dy++)
+        for (int dx = -3; dx <= 3; dx++)
+        for (int dz = -3; dz <= 3; dz++)
         {
-            if (Math.Abs(dx) + Math.Abs(dz) + Math.Max(0, dy - 4) > 5) continue;
-            if (blocks[x + dx, y + dy, z + dz] == 0) blocks[x + dx, y + dy, z + dz] = 7;
+            float shape = dx * dx * .92f + dz * dz * .92f + dy * dy * 1.25f;
+            if (shape > 13.5f)
+                continue;
+
+            int px = x + dx;
+            int py = crownY + dy;
+            int pz = z + dz;
+            if (px < 1 || px >= WorldSize - 1 || py < 1 || py >= WorldHeight - 1 || pz < 1 || pz >= WorldSize - 1)
+                continue;
+            if (blocks[px, py, pz] == 0 && Hash01(px * 3 + 71, pz * 5 + py) > .10f)
+                blocks[px, py, pz] = 7;
         }
     }
 
-    private static readonly (int x,int y,int z, Vector3 n, int[,] corners)[] Faces =
-    [
-        (1,0,0, Vector3.UnitX, new int[,]{{1,0,0},{1,1,0},{1,1,1},{1,0,1}}),
-        (-1,0,0,-Vector3.UnitX,new int[,]{{0,0,1},{0,1,1},{0,1,0},{0,0,0}}),
-        (0,1,0, Vector3.UnitY,new int[,]{{0,1,1},{1,1,1},{1,1,0},{0,1,0}}),
-        (0,-1,0,-Vector3.UnitY,new int[,]{{0,0,0},{1,0,0},{1,0,1},{0,0,1}}),
-        (0,0,1, Vector3.UnitZ,new int[,]{{1,0,1},{1,1,1},{0,1,1},{0,0,1}}),
-        (0,0,-1,-Vector3.UnitZ,new int[,]{{0,0,0},{0,1,0},{1,1,0},{1,0,0}})
-    ];
-    private readonly List<float> vertices = [];
-
-    private void BuildMesh()
+    private static float Hash01(int x, int z)
     {
-        vertices.Clear();
-        int[] tri = [0,1,2,0,2,3];
-        for (int x = 0; x < WorldX; x++)
-        for (int y = 0; y < WorldY; y++)
-        for (int z = 0; z < WorldZ; z++)
+        unchecked
         {
-            byte type = blocks[x,y,z];
-            if (type == 0) continue;
-            Vector3 color = ColorFor(type);
-            foreach (var f in Faces)
+            uint n = (uint)(x * 374761393 + z * 668265263);
+            n = (n ^ (n >> 13)) * 1274126177u;
+            n ^= n >> 16;
+            return n / (float)uint.MaxValue;
+        }
+    }
+
+    private static float ValueNoise(float x, float z)
+    {
+        int ix = (int)MathF.Floor(x);
+        int iz = (int)MathF.Floor(z);
+        float tx = x - ix;
+        float tz = z - iz;
+        tx = tx * tx * (3f - 2f * tx);
+        tz = tz * tz * (3f - 2f * tz);
+
+        float a = MathHelper.Lerp(Hash01(ix, iz), Hash01(ix + 1, iz), tx);
+        float b = MathHelper.Lerp(Hash01(ix, iz + 1), Hash01(ix + 1, iz + 1), tx);
+        return MathHelper.Lerp(a, b, tz);
+    }
+
+    private static float FractalNoise(float x, float z, int octaves)
+    {
+        float result = 0f;
+        float amplitude = .58f;
+        float total = 0f;
+        for (int i = 0; i < octaves; i++)
+        {
+            result += (ValueNoise(x, z) - .5f) * 2f * amplitude;
+            total += amplitude;
+            x *= 2.03f;
+            z *= 2.03f;
+            amplitude *= .5f;
+        }
+        return result / Math.Max(.001f, total);
+    }
+
+    private void RebuildMeshes()
+    {
+        terrainVertices.Clear();
+        waterVertices.Clear();
+
+        for (int x = 0; x < WorldSize; x++)
+        for (int y = 0; y < WorldHeight; y++)
+        for (int z = 0; z < WorldSize; z++)
+        {
+            byte type = blocks[x, y, z];
+            if (type == 0)
+                continue;
+
+            if (type == 4)
             {
-                int nx=x+f.x, ny=y+f.y, nz=z+f.z;
-                if (nx>=0 && nx<WorldX && ny>=0 && ny<WorldY && nz>=0 && nz<WorldZ && blocks[nx,ny,nz]!=0)
+                if (y + 1 < WorldHeight && blocks[x, y + 1, z] == 0)
+                    AddFace(waterVertices, Faces[2], x, y, z, new Color(45, 133, 195, 218), 1f);
+                continue;
+            }
+
+            foreach (FaceDefinition face in Faces)
+            {
+                int nx = x + face.Dx;
+                int ny = y + face.Dy;
+                int nz = z + face.Dz;
+                if (Inside(nx, ny, nz) && blocks[nx, ny, nz] != 0 && blocks[nx, ny, nz] != 4)
                     continue;
-                for (int i = 0; i < 6; i++)
+
+                Color baseColor = ColorFor(type, face.Normal);
+                float variation = .93f + Hash01(x * 17 + y * 5, z * 13 + type) * .13f;
+                float faceLight = face.Normal.Y > .5f ? 1.08f : face.Normal.Y < -.5f ? .62f : face.Normal.X != 0 ? .82f : .91f;
+                AddFace(terrainVertices, face, x, y, z, Tint(baseColor, variation * faceLight), 1f);
+            }
+        }
+
+        UploadMesh(ref terrainBuffer, terrainVertices, out terrainPrimitiveCount);
+        UploadMesh(ref waterBuffer, waterVertices, out waterPrimitiveCount);
+    }
+
+    private static bool Inside(int x, int y, int z) =>
+        x >= 0 && x < WorldSize && y >= 0 && y < WorldHeight && z >= 0 && z < WorldSize;
+
+    private static Color ColorFor(byte type, Vector3 normal)
+    {
+        return type switch
+        {
+            1 when normal.Y > .5f => new Color(82, 151, 55),
+            1 => new Color(119, 88, 54),
+            2 => new Color(132, 91, 58),
+            3 => new Color(112, 119, 126),
+            5 => new Color(210, 184, 121),
+            6 => new Color(119, 76, 42),
+            7 => new Color(49, 119, 53),
+            8 => new Color(126, 129, 128),
+            _ => Color.White
+        };
+    }
+
+    private static Color Tint(Color color, float amount) =>
+        new(
+            (byte)Math.Clamp((int)(color.R * amount), 0, 255),
+            (byte)Math.Clamp((int)(color.G * amount), 0, 255),
+            (byte)Math.Clamp((int)(color.B * amount), 0, 255),
+            color.A);
+
+    private static void AddFace(
+        List<TerrainVertex> output, FaceDefinition face, int x, int y, int z, Color color, float cornerShade)
+    {
+        for (int i = 0; i < TriangleOrder.Length; i++)
+        {
+            Vector3 c = face.Corners[TriangleOrder[i]];
+            float shade = cornerShade * (i % 3 == 1 ? .985f : 1f);
+            output.Add(new TerrainVertex(
+                new Vector3(x + c.X, y + c.Y, z + c.Z),
+                Tint(color, shade),
+                face.Normal));
+        }
+    }
+
+    private void UploadMesh(ref VertexBuffer? buffer, List<TerrainVertex> data, out int primitiveCount)
+    {
+        buffer?.Dispose();
+        primitiveCount = data.Count / 3;
+        if (data.Count == 0)
+        {
+            buffer = null;
+            return;
+        }
+
+        buffer = new VertexBuffer(GraphicsDevice, TerrainVertex.Declaration, data.Count, BufferUsage.WriteOnly);
+        buffer.SetData(data.ToArray());
+    }
+
+    private static Vector3 Forward(float yawDegrees, float pitchDegrees)
+    {
+        float yawRadians = MathHelper.ToRadians(yawDegrees);
+        float pitchRadians = MathHelper.ToRadians(pitchDegrees);
+        return Vector3.Normalize(new Vector3(
+            MathF.Cos(yawRadians) * MathF.Cos(pitchRadians),
+            MathF.Sin(pitchRadians),
+            MathF.Sin(yawRadians) * MathF.Cos(pitchRadians)));
+    }
+
+    protected override void Update(GameTime gameTime)
+    {
+        float dt = (float)Math.Min(gameTime.ElapsedGameTime.TotalSeconds, .05);
+        elapsed += dt;
+
+        KeyboardState keyboard = Keyboard.GetState();
+        MouseState mouse = Mouse.GetState();
+
+        if (keyboard.IsKeyDown(Keys.Escape))
+        {
+            Exit();
+            return;
+        }
+
+        if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.F))
+        {
+            mouseCaptured = !mouseCaptured;
+            IsMouseVisible = !mouseCaptured;
+            if (mouseCaptured)
+                Mouse.SetPosition(mouseCenterX, mouseCenterY);
+        }
+
+        if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.F1))
+            showHud = !showHud;
+
+        if (Pressed(keyboard, previousKeyboard, Keys.D1)) selectedBlock = 1;
+        if (Pressed(keyboard, previousKeyboard, Keys.D2)) selectedBlock = 2;
+        if (Pressed(keyboard, previousKeyboard, Keys.D3)) selectedBlock = 3;
+        if (Pressed(keyboard, previousKeyboard, Keys.D4)) selectedBlock = 4;
+        if (Pressed(keyboard, previousKeyboard, Keys.D5)) selectedBlock = 5;
+        if (Pressed(keyboard, previousKeyboard, Keys.D6)) selectedBlock = 6;
+
+        if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.R))
+        {
+            camera = new Vector3(WorldSize * .5f, 31f, WorldSize - 8f);
+            yaw = -90f;
+            pitch = -17f;
+        }
+
+        if (!SmokeTest && IsActive && mouseCaptured)
+        {
+            int dx = mouse.X - mouseCenterX;
+            int dy = mouse.Y - mouseCenterY;
+            yaw += dx * .13f;
+            pitch = Math.Clamp(pitch - dy * .13f, -82f, 82f);
+            Mouse.SetPosition(mouseCenterX, mouseCenterY);
+        }
+
+        if (!SmokeTest)
+        {
+            Vector3 forward = Forward(yaw, 0f);
+            Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.Up));
+            float speed = keyboard.IsKeyDown(Keys.LeftShift) ? 29f : 15f;
+
+            if (keyboard.IsKeyDown(Keys.W)) camera += forward * speed * dt;
+            if (keyboard.IsKeyDown(Keys.S)) camera -= forward * speed * dt;
+            if (keyboard.IsKeyDown(Keys.A)) camera -= right * speed * dt;
+            if (keyboard.IsKeyDown(Keys.D)) camera += right * speed * dt;
+            if (keyboard.IsKeyDown(Keys.Space)) camera.Y += speed * dt;
+            if (keyboard.IsKeyDown(Keys.LeftControl)) camera.Y -= speed * dt;
+
+            camera.X = Math.Clamp(camera.X, 1f, WorldSize - 1f);
+            camera.Y = Math.Clamp(camera.Y, 2f, WorldHeight - 1f);
+            camera.Z = Math.Clamp(camera.Z, 1f, WorldSize - 1f);
+
+            if (mouse.LeftButton == ButtonState.Pressed && previousMouse.LeftButton == ButtonState.Released)
+                EditWorld(false);
+            if (mouse.RightButton == ButtonState.Pressed && previousMouse.RightButton == ButtonState.Released)
+                EditWorld(true);
+            if (mouse.ScrollWheelValue != previousMouse.ScrollWheelValue)
+            {
+                int direction = Math.Sign(mouse.ScrollWheelValue - previousMouse.ScrollWheelValue);
+                selectedBlock = (selectedBlock - 1 + direction + 6) % 6 + 1;
+            }
+        }
+
+        previousKeyboard = keyboard;
+        previousMouse = mouse;
+        base.Update(gameTime);
+    }
+
+    private static bool Pressed(KeyboardState current, KeyboardState previous, Keys key) =>
+        current.IsKeyDown(key) && previous.IsKeyUp(key);
+
+    private void EditWorld(bool place)
+    {
+        Vector3 direction = Forward(yaw, pitch);
+        Vector3 previous = camera;
+        for (float distance = .3f; distance < 9f; distance += .07f)
+        {
+            Vector3 point = camera + direction * distance;
+            int x = (int)MathF.Floor(point.X);
+            int y = (int)MathF.Floor(point.Y);
+            int z = (int)MathF.Floor(point.Z);
+            if (!Inside(x, y, z) || blocks[x, y, z] == 0 || blocks[x, y, z] == 4)
+            {
+                previous = point;
+                continue;
+            }
+
+            if (place)
+            {
+                int px = (int)MathF.Floor(previous.X);
+                int py = (int)MathF.Floor(previous.Y);
+                int pz = (int)MathF.Floor(previous.Z);
+                if (Inside(px, py, pz) && blocks[px, py, pz] == 0)
+                    blocks[px, py, pz] = (byte)(selectedBlock switch { 4 => 5, 5 => 6, 6 => 7, _ => selectedBlock });
+            }
+            else
+            {
+                blocks[x, y, z] = 0;
+            }
+
+            RebuildMeshes();
+            return;
+        }
+    }
+
+    protected override void Draw(GameTime gameTime)
+    {
+        GraphicsDevice.Clear(new Color(80, 148, 211));
+        GraphicsDevice.DepthStencilState = DepthStencilState.Default;
+        GraphicsDevice.RasterizerState = RasterizerState.CullNone;
+        GraphicsDevice.BlendState = BlendState.Opaque;
+
+        Matrix view = Matrix.CreateLookAt(camera, camera + Forward(yaw, pitch), Vector3.Up);
+        int width = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferWidth);
+        int height = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferHeight);
+        Matrix projection = Matrix.CreatePerspectiveFieldOfView(
+            MathHelper.ToRadians(70f), width / (float)height, .1f, 360f);
+        Matrix world = Matrix.Identity;
+        Matrix wvp = world * view * projection;
+
+        if (worldEffect != null)
+        {
+            SetEffectParameters(wvp, world, false);
+            GraphicsDevice.BlendState = BlendState.Opaque;
+            DrawMesh(terrainBuffer, terrainPrimitiveCount);
+
+            if (waterBuffer != null && waterPrimitiveCount > 0)
+            {
+                SetEffectParameters(wvp, world, true);
+                GraphicsDevice.BlendState = BlendState.AlphaBlend;
+                DrawMesh(waterBuffer, waterPrimitiveCount);
+                GraphicsDevice.BlendState = BlendState.Opaque;
+            }
+        }
+
+        if (showHud || SmokeTest)
+            DrawHud(width, height);
+
+        if (SmokeTest && !screenshotTaken && elapsed >= 2.5f)
+        {
+            screenshotTaken = true;
+            CaptureSmokeFrame();
+            Exit();
+        }
+
+        base.Draw(gameTime);
+    }
+
+    private void SetEffectParameters(Matrix wvp, Matrix world, bool water)
+    {
+        worldEffect!.Parameters["WorldViewProjection"].SetValue(wvp);
+        worldEffect.Parameters["World"].SetValue(world);
+        worldEffect.Parameters["CameraPosition"].SetValue(camera);
+        worldEffect.Parameters["SunDirection"].SetValue(Vector3.Normalize(new Vector3(-.42f, -1f, -.3f)));
+        worldEffect.Parameters["FogColor"].SetValue(new Vector3(.34f, .57f, .78f));
+        worldEffect.Parameters["Time"].SetValue(elapsed);
+        worldEffect.Parameters["WaterMode"].SetValue(water ? 1f : 0f);
+    }
+
+    private void DrawMesh(VertexBuffer? buffer, int primitiveCount)
+    {
+        if (buffer == null || primitiveCount <= 0 || worldEffect == null)
+            return;
+
+        GraphicsDevice.SetVertexBuffer(buffer);
+        foreach (EffectPass pass in worldEffect.CurrentTechnique.Passes)
+        {
+            pass.Apply();
+            GraphicsDevice.DrawPrimitives(PrimitiveType.TriangleList, 0, primitiveCount);
+        }
+    }
+
+    private void DrawHud(int width, int height)
+    {
+        if (spriteBatch == null || pixel == null)
+            return;
+
+        spriteBatch.Begin(
+            SpriteSortMode.Deferred,
+            BlendState.AlphaBlend,
+            SamplerState.PointClamp,
+            DepthStencilState.None,
+            RasterizerState.CullNone);
+
+        DrawRect(18, 18, 230, 62, new Color(10, 19, 29, 168));
+        DrawText("HYPERCRAFT", 30, 27, 2, new Color(239, 247, 255));
+        DrawText("WORLD 01  /  BUILD MODE", 30, 49, 1, new Color(138, 190, 222));
+        DrawRect(18, 89, 316, 42, new Color(10, 19, 29, 128));
+        DrawText("WASD MOVE   MOUSE LOOK", 28, 98, 1, new Color(225, 237, 247));
+        DrawText("SHIFT BOOST  SPACE / CTRL FLY", 28, 114, 1, new Color(225, 237, 247));
+
+        int slotSize = 46;
+        int gap = 5;
+        int total = 6 * slotSize + 5 * gap;
+        int startX = (width - total) / 2;
+        int y = height - 68;
+
+        DrawRect(startX - 12, y - 10, total + 24, 58, new Color(7, 13, 20, 190));
+        Color[] swatches =
+        [
+            new(82,151,55), new(132,91,58), new(112,119,126),
+            new(210,184,121), new(119,76,42), new(49,119,53)
+        ];
+
+        for (int i = 0; i < 6; i++)
+        {
+            int x = startX + i * (slotSize + gap);
+            DrawRect(x - 2, y - 2, slotSize + 4, slotSize + 4,
+                i + 1 == selectedBlock ? new Color(255, 205, 99) : new Color(81, 101, 119));
+            DrawRect(x, y, slotSize, slotSize, new Color(29, 42, 55));
+            DrawRect(x + 10, y + 9, 26, 25, swatches[i]);
+            DrawRect(x + 10, y + 9, 26, 4, Tint(swatches[i], 1.3f));
+            DrawText(((char)('1' + i)).ToString(), x + 19, y + 35, 1, Color.White);
+        }
+
+        int cx = width / 2;
+        int cy = height / 2;
+        DrawRect(cx - 10, cy - 1, 20, 2, new Color(0, 0, 0, 155));
+        DrawRect(cx - 1, cy - 10, 2, 20, new Color(0, 0, 0, 155));
+        DrawRect(cx - 8, cy, 16, 1, Color.White);
+        DrawRect(cx, cy - 8, 1, 16, Color.White);
+
+        spriteBatch.End();
+    }
+
+    private void DrawRect(int x, int y, int width, int height, Color color) =>
+        spriteBatch!.Draw(pixel!, new Rectangle(x, y, width, height), color);
+
+    private void DrawText(string text, int x, int y, int scale, Color color)
+    {
+        int cursor = x;
+        foreach (char raw in text)
+        {
+            char c = char.ToUpperInvariant(raw);
+            if (TinyFont.TryGetValue(c, out string? bits))
+            {
+                for (int i = 0; i < bits.Length; i++)
                 {
-                    int c = tri[i];
-                    vertices.Add(x + f.corners[c,0]);
-                    vertices.Add(y + f.corners[c,1]);
-                    vertices.Add(z + f.corners[c,2]);
-                    vertices.Add(f.n.X); vertices.Add(f.n.Y); vertices.Add(f.n.Z);
-                    float shade = f.y == -1 ? .72f : f.x != 0 ? .83f : f.z != 0 ? .9f : 1f;
-                    vertices.Add(color.X*shade); vertices.Add(color.Y*shade); vertices.Add(color.Z*shade);
+                    if (bits[i] == '1')
+                    {
+                        int px = cursor + (i % 3) * scale;
+                        int py = y + (i / 3) * scale;
+                        DrawRect(px, py, scale, scale, color);
+                    }
                 }
             }
+            cursor += 4 * scale;
         }
-        meshData = vertices.ToArray();
-        vertexCount = meshData.Length / 9;
     }
 
-    private static Vector3 ColorFor(byte type) => type switch
+    private static readonly Dictionary<char, string> TinyFont = new()
     {
-        1 => new Vector3(.28f,.68f,.22f),
-        2 => new Vector3(.43f,.30f,.19f),
-        3 => new Vector3(.39f,.41f,.45f),
-        4 => new Vector3(.16f,.48f,.78f),
-        5 => new Vector3(.78f,.69f,.43f),
-        6 => new Vector3(.38f,.23f,.11f),
-        7 => new Vector3(.12f,.43f,.13f),
-        _ => Vector3.One
+        ['A']="010101111101101", ['B']="110101110101110", ['C']="011100100100011",
+        ['D']="110101101101110", ['E']="111100110100111", ['F']="111100110100100",
+        ['G']="011100101101011", ['H']="101101111101101", ['I']="111010010010111",
+        ['J']="001001001101010", ['K']="101101110101101", ['L']="100100100100111",
+        ['M']="101111111101101", ['N']="101111111111101", ['O']="010101101101010",
+        ['P']="110101110100100", ['Q']="010101101111011", ['R']="110101110101101",
+        ['S']="011100010001110", ['T']="111010010010010", ['U']="101101101101111",
+        ['V']="101101101101010", ['W']="101101111111101", ['X']="101101010101101",
+        ['Y']="101101010010010", ['Z']="111001010100111",
+        ['0']="111101101101111", ['1']="010110010010111", ['2']="110001010100111",
+        ['3']="110001010001110", ['4']="101101111001001", ['5']="111100110001110",
+        ['6']="011100110101010", ['7']="111001010010010", ['8']="010101010101010",
+        ['9']="010101011001110", ['0']="111101101101111",
+        [' '] = "000000000000000", ['/']="001001010100100", ['-']="000000111000000",
+        [':']="000010000010000", ['.']="000000000000010"
     };
 
-    private static int CreateShader(string vs, string fs)
+    private void CaptureSmokeFrame()
     {
-        int v = GL.CreateShader(ShaderType.VertexShader);
-        GL.ShaderSource(v, vs); GL.CompileShader(v);
-        GL.GetShader(v, ShaderParameter.CompileStatus, out int ok);
-        if (ok == 0) throw new Exception("Vertex shader: " + GL.GetShaderInfoLog(v));
-        int f = GL.CreateShader(ShaderType.FragmentShader);
-        GL.ShaderSource(f, fs); GL.CompileShader(f);
-        GL.GetShader(f, ShaderParameter.CompileStatus, out ok);
-        if (ok == 0) throw new Exception("Fragment shader: " + GL.GetShaderInfoLog(f));
-        int p = GL.CreateProgram();
-        GL.AttachShader(p,v); GL.AttachShader(p,f); GL.LinkProgram(p);
-        GL.GetProgram(p, GetProgramParameterName.LinkStatus, out ok);
-        if (ok == 0) throw new Exception("Shader link: " + GL.GetProgramInfoLog(p));
-        GL.DeleteShader(v); GL.DeleteShader(f);
-        return p;
-    }
+        string output = Environment.GetEnvironmentVariable("HYPERCRAFT_TEST_OUTPUT") ?? Environment.CurrentDirectory;
+        Directory.CreateDirectory(output);
+        string imagePath = Path.Combine(output, "HyperCraft-smoke.png");
 
-    private Vector3 Forward()
-    {
-        float yr = MathHelper.DegreesToRadians(yaw), pr = MathHelper.DegreesToRadians(pitch);
-        return Vector3.Normalize(new Vector3(MathF.Cos(yr)*MathF.Cos(pr), MathF.Sin(pr), MathF.Sin(yr)*MathF.Cos(pr)));
-    }
-
-    protected override void OnUpdateFrame(FrameEventArgs args)
-    {
-        base.OnUpdateFrame(args);
-        elapsed += args.Time;
-        if (!IsFocused) return;
-        float dt = (float)Math.Min(args.Time, .04);
-        var input = KeyboardState;
-        if (input.IsKeyDown(Keys.Escape)) Close();
-        if (input.IsKeyPressed(Keys.F)) CursorState = CursorState == CursorState.Grabbed ? CursorState.Normal : CursorState.Grabbed;
-        Vector3 forward = Forward();
-        Vector3 flat = Vector3.Normalize(new Vector3(forward.X,0,forward.Z));
-        Vector3 right = Vector3.Normalize(Vector3.Cross(flat, Vector3.UnitY));
-        float speed = input.IsKeyDown(Keys.LeftShift) ? 18 : 9;
-        if (input.IsKeyDown(Keys.W)) camera += flat * speed * dt;
-        if (input.IsKeyDown(Keys.S)) camera -= flat * speed * dt;
-        if (input.IsKeyDown(Keys.A)) camera -= right * speed * dt;
-        if (input.IsKeyDown(Keys.D)) camera += right * speed * dt;
-        if (input.IsKeyDown(Keys.Space)) camera.Y += speed * dt;
-        if (input.IsKeyDown(Keys.LeftControl)) camera.Y -= speed * dt;
-        camera.X = Math.Clamp(camera.X, 1, WorldX-1);
-        camera.Y = Math.Clamp(camera.Y, 2, WorldY-1);
-        camera.Z = Math.Clamp(camera.Z, 1, WorldZ-1);
-        if (input.IsKeyPressed(Keys.D1)) selectedBlock=1;
-        if (input.IsKeyPressed(Keys.D2)) selectedBlock=2;
-        if (input.IsKeyPressed(Keys.D3)) selectedBlock=3;
-        if (input.IsKeyPressed(Keys.D4)) selectedBlock=5;
-        if (input.IsKeyPressed(Keys.D5)) selectedBlock=6;
-        if (input.IsKeyPressed(Keys.D6)) selectedBlock=7;
-        if (input.IsKeyPressed(Keys.R)) { camera = new Vector3(32,27,48); yaw=-90; pitch=-22; }
-    }
-
-    protected override void OnMouseMove(MouseMoveEventArgs e)
-    {
-        base.OnMouseMove(e);
-        if (CursorState != CursorState.Grabbed) return;
-        if (firstMouse) { lastMouse = e.Position; firstMouse=false; return; }
-        Vector2 delta = e.Position - lastMouse;
-        lastMouse = e.Position;
-        yaw += delta.X * .12f;
-        pitch = Math.Clamp(pitch - delta.Y * .12f, -88f, 88f);
-    }
-
-    protected override void OnMouseDown(MouseButtonEventArgs e)
-    {
-        base.OnMouseDown(e);
-        if (CursorState != CursorState.Grabbed) { CursorState=CursorState.Grabbed; firstMouse=true; return; }
-        Vector3 dir=Forward();
-        for (float t=.3f;t<8;t+=.12f)
+        try
         {
-            Vector3 p=camera+dir*t;
-            int x=(int)MathF.Floor(p.X), y=(int)MathF.Floor(p.Y), z=(int)MathF.Floor(p.Z);
-            if (x<0||x>=WorldX||y<0||y>=WorldY||z<0||z>=WorldZ||blocks[x,y,z]==0) continue;
-            if (e.Button==MouseButton.Left) blocks[x,y,z]=0;
-            else if (e.Button==MouseButton.Right)
+            int width = GraphicsDevice.PresentationParameters.BackBufferWidth;
+            int height = GraphicsDevice.PresentationParameters.BackBufferHeight;
+            Color[] pixels = new Color[width * height];
+            GraphicsDevice.GetBackBufferData(pixels);
+
+            using (var image = new Texture2D(GraphicsDevice, width, height, false, SurfaceFormat.Color))
             {
-                Vector3 prev=camera+dir*(t-.16f);
-                int bx=(int)MathF.Floor(prev.X), by=(int)MathF.Floor(prev.Y), bz=(int)MathF.Floor(prev.Z);
-                if (bx>=0&&bx<WorldX&&by>=0&&by<WorldY&&bz>=0&&bz<WorldZ&&blocks[bx,by,bz]==0)
-                    blocks[bx,by,bz]=(byte)selectedBlock;
+                image.SetData(pixels);
+                using var stream = File.Create(imagePath);
+                image.SaveAsPng(stream, width, height);
             }
-            RebuildGpuMesh();
-            break;
+
+            Color background = pixels[0];
+            long changed = 0;
+            HashSet<int> colors = [];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color c = pixels[i];
+                if (Math.Abs(c.R - background.R) + Math.Abs(c.G - background.G) + Math.Abs(c.B - background.B) > 28)
+                    changed++;
+                if (i % 23 == 0)
+                    colors.Add((c.R << 16) | (c.G << 8) | c.B);
+            }
+
+            WriteSmokeLog("renderer: MonoGame DesktopGL / Mesa");
+            WriteSmokeLog("shader: HLSL .fx compiled by MGFXC OpenGL profile");
+            WriteSmokeLog("graphics_profile: " + GraphicsDevice.GraphicsProfile);
+            WriteSmokeLog("terrain_primitives: " + terrainPrimitiveCount);
+            WriteSmokeLog("water_primitives: " + waterPrimitiveCount);
+            WriteSmokeLog("frame_size: " + width + "x" + height);
+            WriteSmokeLog("non_background_pixels: " + changed);
+            WriteSmokeLog("sampled_unique_colors: " + colors.Count);
+            WriteSmokeLog("screenshot: " + imagePath);
+
+            bool passed = terrainPrimitiveCount > 1000 && changed > 100_000 && colors.Count > 40;
+            WriteSmokeLog(passed
+                ? "VISUAL_TEST_PASSED: terrain and shader produced a varied rendered frame."
+                : "VISUAL_TEST_FAILED: framebuffer is blank, flat, or the terrain mesh is missing.");
+            if (!passed)
+                Environment.ExitCode = 1;
         }
-    }
-
-    private void RebuildGpuMesh()
-    {
-        BuildMesh();
-        GL.BindBuffer(BufferTarget.ArrayBuffer,vbo);
-        GL.BufferData(BufferTarget.ArrayBuffer,meshData.Length*sizeof(float),meshData,BufferUsageHint.StaticDraw);
-    }
-
-    protected override void OnRenderFrame(FrameEventArgs args)
-    {
-        base.OnRenderFrame(args);
-        GL.Clear(ClearBufferMask.ColorBufferBit|ClearBufferMask.DepthBufferBit);
-        Vector3 target=camera+Forward();
-        Matrix4 view=Matrix4.LookAt(camera,target,Vector3.UnitY);
-        Matrix4 model=Matrix4.Identity;
-        Matrix4 mvp=model*view*projection;
-        GL.UseProgram(shader);
-        GL.UniformMatrix4(GL.GetUniformLocation(shader,"uMVP"),true,ref mvp);
-        GL.UniformMatrix4(GL.GetUniformLocation(shader,"uModel"),true,ref model);
-        GL.Uniform3(GL.GetUniformLocation(shader,"uLightDir"),new Vector3(-.4f,-1f,-.25f));
-        GL.Uniform1(GL.GetUniformLocation(shader,"uTime"),(float)elapsed);
-        GL.BindVertexArray(vao);
-        GL.DrawArrays(PrimitiveType.Triangles,0,vertexCount);
-        if (SmokeTest && !smokeScreenshotTaken && elapsed >= 3.0)
+        catch (Exception ex)
         {
-            smokeScreenshotTaken = true;
-            CaptureSmokeFrame();
+            WriteSmokeLog("SCREENSHOT_ERROR: " + ex);
+            Environment.ExitCode = 1;
         }
-        SwapBuffers();
-        if (SmokeTest && smokeScreenshotTaken) Close();
     }
 
     private void WriteSmokeLog(string message)
@@ -356,91 +701,35 @@ internal sealed class HyperCraftGame : GameWindow
         File.AppendAllText(Path.Combine(output, "HyperCraft-runtime.txt"), message + Environment.NewLine);
     }
 
-    private void CaptureSmokeFrame()
+    protected override void UnloadContent()
     {
-        try
-        {
-            byte[] pixels = new byte[width * height * 4];
-            GL.ReadBuffer(ReadBufferMode.Back);
-            GL.PixelStore(PixelStoreParameter.PackAlignment, 1);
-            GL.ReadPixels(0, 0, width, height, PixelFormat.Bgra, PixelType.UnsignedByte, pixels);
+        terrainBuffer?.Dispose();
+        waterBuffer?.Dispose();
+        worldEffect?.Dispose();
+        pixel?.Dispose();
+        spriteBatch?.Dispose();
+        base.UnloadContent();
+    }
+}
 
-            string output = Environment.GetEnvironmentVariable("HYPERCRAFT_TEST_OUTPUT") ?? Environment.CurrentDirectory;
-            Directory.CreateDirectory(output);
-            string imagePath = Path.Combine(output, "HyperCraft-smoke.bmp");
-            using (var stream = File.Create(imagePath))
-            using (var writer = new BinaryWriter(stream))
-            {
-                writer.Write((ushort)0x4D42);
-                writer.Write(54 + pixels.Length);
-                writer.Write(0);
-                writer.Write(54);
-                writer.Write(40);
-                writer.Write(width);
-                writer.Write(height);
-                writer.Write((ushort)1);
-                writer.Write((ushort)32);
-                writer.Write(0);
-                writer.Write(pixels.Length);
-                writer.Write(2835);
-                writer.Write(2835);
-                writer.Write(0);
-                writer.Write(0);
-                writer.Write(pixels);
-            }
+[StructLayout(LayoutKind.Sequential)]
+internal struct TerrainVertex : IVertexType
+{
+    public Vector3 Position;
+    public Color Color;
+    public Vector3 Normal;
 
-            byte b0 = pixels[0], g0 = pixels[1], r0 = pixels[2];
-            long changed = 0;
-            var colors = new HashSet<int>();
-            for (int i = 0; i < pixels.Length; i += 4)
-            {
-                int b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
-                if (Math.Abs(b - b0) + Math.Abs(g - g0) + Math.Abs(r - r0) > 24) changed++;
-                if ((i / 4) % 17 == 0)
-                    colors.Add((r << 16) | (g << 8) | b);
-            }
-            WriteSmokeLog($"OpenGL vendor: {GL.GetString(StringName.Vendor)}");
-            WriteSmokeLog($"OpenGL renderer: {GL.GetString(StringName.Renderer)}");
-            WriteSmokeLog($"OpenGL version: {GL.GetString(StringName.Version)}");
-            WriteSmokeLog($"mesh_vertices: {vertexCount}");
-            WriteSmokeLog($"frame_size: {width}x{height}");
-            WriteSmokeLog($"non_background_pixels: {changed}");
-            WriteSmokeLog($"sampled_unique_colors: {colors.Count}");
-            WriteSmokeLog($"gl_error_after_capture: {GL.GetError()}");
-            WriteSmokeLog($"screenshot: {imagePath}");
-            if (changed < 10000 || colors.Count < 20 || vertexCount == 0)
-            {
-                WriteSmokeLog("VISUAL_TEST_FAILED: rendered frame is blank or the world mesh is missing.");
-                Environment.ExitCode = 1;
-            }
-            else
-            {
-                WriteSmokeLog("VISUAL_TEST_PASSED: rendered world pixels detected.");
-            }
-        }
-        catch (Exception ex)
-        {
-            WriteSmokeLog("SCREENSHOT_ERROR: " + ex);
-            Environment.ExitCode = 1;
-        }
+    public static readonly VertexDeclaration Declaration = new(
+        new VertexElement(0, VertexElementFormat.Vector3, VertexElementUsage.Position, 0),
+        new VertexElement(12, VertexElementFormat.Color, VertexElementUsage.Color, 0),
+        new VertexElement(16, VertexElementFormat.Vector3, VertexElementUsage.Normal, 0));
+
+    public TerrainVertex(Vector3 position, Color color, Vector3 normal)
+    {
+        Position = position;
+        Color = color;
+        Normal = normal;
     }
 
-    private void ResizeProjection()
-    {
-        GL.Viewport(0,0,width,height);
-        projection=Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(75f),width/(float)Math.Max(1,height),.08f,140f);
-    }
-
-    protected override void OnResize(ResizeEventArgs e)
-    {
-        base.OnResize(e);
-        width=Math.Max(1,e.Width); height=Math.Max(1,e.Height);
-        if (shader != 0) ResizeProjection();
-    }
-
-    protected override void OnUnload()
-    {
-        GL.DeleteBuffer(vbo); GL.DeleteVertexArray(vao); GL.DeleteProgram(shader);
-        base.OnUnload();
-    }
+    VertexDeclaration IVertexType.VertexDeclaration => Declaration;
 }
