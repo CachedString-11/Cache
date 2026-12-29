@@ -150,10 +150,11 @@ float4 PSMain(PSInput input) : COLOR0
         float3 halfVector = normalize(lightDirection + viewDirection);
         float specular = pow(saturate(dot(normal, halfVector)), 96.0);
 
-        float rippleA = sin(input.WorldPosition.x * 0.48 + input.WorldPosition.z * 0.22 + Time * 1.8);
-        float rippleB = cos(input.WorldPosition.z * 0.57 - input.WorldPosition.x * 0.19 - Time * 1.35);
-        float ripple = rippleA * rippleB;
-        float shimmer = smoothstep(0.62, 0.96, ripple) * 0.18;
+        float longWave = sin(input.WorldPosition.x * 0.24 + input.WorldPosition.z * 0.72 + Time * 1.45
+                              + sin(input.WorldPosition.x * 0.08 - Time * 0.55) * 0.42);
+        float crossWave = cos(input.WorldPosition.z * 0.18 - input.WorldPosition.x * 0.62 - Time * 1.05);
+        float ripple = longWave * 0.78 + crossWave * 0.22;
+        float shimmer = smoothstep(0.82, 0.985, ripple) * 0.11;
 
         float3 deepWater = float3(0.008, 0.062, 0.12);
         float3 shallowWater = float3(0.018, 0.22, 0.33);
@@ -166,10 +167,10 @@ float4 PSMain(PSInput input) : COLOR0
         float3 skyZenith = float3(0.085, 0.22, 0.43);
         float3 reflectedSky = lerp(skyHorizon, skyZenith, smoothstep(0.22, 0.94, reflectionHeight));
 
-        float reflectionMask = saturate(fresnel * 1.6 + 0.08);
+        float reflectionMask = saturate(fresnel * 2.0 + 0.18);
         float reflectionDistortion = ripple * 0.025;
         reflectedSky += reflectionDistortion.xxx;
-        lit = lerp(waterBody, reflectedSky, reflectionMask * 0.58);
+        lit = lerp(waterBody, reflectedSky, reflectionMask * 0.66);
 
         float deepFade = saturate((input.WorldPosition.y - 6.0) / 7.0);
         lit = lerp(lit * 0.72, lit, deepFade);
