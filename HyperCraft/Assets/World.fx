@@ -181,7 +181,7 @@ float4 PSMain(PSInput input) : COLOR0
     // A few flower patches shift naturally between warm gold, ivory and soft lilac.
     if (materialTile == 11.0 && albedo.r > albedo.b * 1.6 && albedo.g > albedo.b * 1.4)
     {
-        float flowerPalette = Hash31(floor(input.WorldPosition.xz * 0.43));
+        float flowerPalette = Hash31(float3(floor(input.WorldPosition.x), 0.0, floor(input.WorldPosition.z)) * 0.43);
         float3 flowerTint = flowerPalette < 0.22
             ? float3(0.92, 0.88, 1.18)
             : flowerPalette < 0.46
