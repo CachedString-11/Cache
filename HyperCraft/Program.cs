@@ -47,20 +47,20 @@ internal sealed class HyperCraftGame : Game
     [
         new("sunrise", Vector3.Normalize(new Vector3(-.62f, .20f, -.76f)),
             new Color(57, 67, 119), new Color(255, 160, 119), new Color(190, 126, 124),
-            new Color(255, 201, 177, 125), new Color(255, 225, 188), new Color(255, 133, 103),
-            new Vector3(1.02f, .79f, .73f), new Vector3(1.0f, .55f, .34f), .62f, .23f, .22f, true, false),
+            new Color(255, 199, 171, 128), new Color(255, 224, 181), new Color(255, 137, 103),
+            new Vector3(1.02f, .79f, .73f), new Vector3(1.0f, .55f, .34f), .68f, .46f, .18f, true, false),
         new("sunset", Vector3.Normalize(new Vector3(.62f, .16f, .77f)),
             new Color(55, 59, 119), new Color(255, 135, 99), new Color(190, 105, 105),
-            new Color(255, 176, 151, 135), new Color(255, 226, 177), new Color(255, 104, 72),
-            new Vector3(1.08f, .72f, .69f), new Vector3(1.0f, .43f, .22f), .78f, .61f, .22f, true, false),
+            new Color(255, 166, 130, 142), new Color(255, 202, 137), new Color(255, 93, 57),
+            new Vector3(1.14f, .84f, .72f), new Vector3(1.0f, .49f, .28f), .90f, .61f, .18f, true, false),
         new("day", Vector3.Normalize(new Vector3(.38f, .88f, .28f)),
             new Color(48, 108, 174), new Color(183, 216, 233), new Color(119, 166, 194),
             new Color(255, 255, 255, 128), new Color(255, 246, 221), new Color(255, 219, 164),
-            new Vector3(1.0f, 1.0f, 1.0f), new Vector3(1.0f, .94f, .82f), 1.05f, .77f, .16f, true, false),
+            new Vector3(1.0f, 1.0f, 1.0f), new Vector3(1.0f, .94f, .82f), 1.05f, .54f, .13f, true, false),
         new("night", Vector3.Normalize(new Vector3(-.18f, .96f, .22f)),
             new Color(7, 12, 31), new Color(25, 37, 69), new Color(18, 27, 51),
             new Color(127, 150, 196, 92), new Color(214, 228, 255), new Color(93, 132, 205),
-            new Vector3(.63f, .73f, 1.04f), new Vector3(.40f, .52f, .92f), 0f, .78f, .20f, true, true)
+            new Vector3(.63f, .73f, 1.04f), new Vector3(.40f, .52f, .92f), 0f, .58f, .16f, true, true)
     ];
 
     private int lightingIndex = 1;
@@ -1750,16 +1750,16 @@ internal sealed class HyperCraftGame : Game
         int orbY = (int)(height * scene.OrbY);
         if (scene.Name == "sunset")
         {
-            DrawGlowEllipse(orbX, (int)(height * .40f), 470, 205, new Color(255, 82, 65, 35));
-            DrawGlowEllipse(orbX, (int)(height * .39f), 330, 150, new Color(255, 126, 78, 43));
-            DrawGlowEllipse(orbX, (int)(height * .34f), 190, 92, new Color(255, 169, 101, 48));
+            DrawGlowEllipse(orbX, (int)(height * .37f), 500, 210, new Color(255, 82, 55, 48));
+            DrawGlowEllipse(orbX, (int)(height * .34f), 360, 155, new Color(255, 126, 67, 52));
+            DrawGlowEllipse(orbX, (int)(height * .30f), 220, 100, new Color(255, 169, 91, 58));
             DrawSunHalo(orbX, orbY, 82, new Color(255, 103, 75, 22));
             DrawSunHalo(orbX, orbY, 51, new Color(255, 139, 82, 44));
         }
         else if (scene.Name == "sunrise")
         {
-            DrawGlowEllipse(orbX, (int)(height * .39f), 390, 175, new Color(255, 153, 112, 35));
-            DrawGlowEllipse(orbX, (int)(height * .35f), 230, 105, new Color(255, 180, 123, 37));
+            DrawGlowEllipse(orbX, (int)(height * .36f), 400, 180, new Color(255, 153, 112, 42));
+            DrawGlowEllipse(orbX, (int)(height * .32f), 250, 110, new Color(255, 180, 123, 45));
             DrawSunHalo(orbX, orbY, 60, new Color(255, 144, 112, 32));
             DrawSunHalo(orbX, orbY, 36, new Color(255, 203, 154, 64));
         }
@@ -1823,11 +1823,10 @@ internal sealed class HyperCraftGame : Game
         // Rounded, overlapping cumulus puffs. Each tuple is centre X/Y and radius X/Y.
         (float X, float Y, float RX, float RY)[] puffs =
         [
-            (58, 174, 35, 30), (98, 151, 43, 43), (140, 177, 39, 30),
-            (258, 195, 30, 24), (294, 168, 40, 37), (336, 190, 34, 26),
-            (462, 160, 40, 34), (505, 137, 46, 43), (550, 168, 38, 31),
-            (682, 190, 31, 25), (721, 158, 43, 39), (766, 181, 37, 28),
-            (885, 172, 39, 33), (929, 143, 47, 41), (978, 178, 39, 29)
+            (48, 174, 38, 29), (94, 147, 45, 40), (145, 178, 42, 29),
+            (235, 198, 32, 24), (282, 166, 42, 36), (335, 190, 35, 26),
+            (828, 190, 34, 25), (870, 157, 43, 37), (924, 140, 49, 42),
+            (976, 178, 38, 29)
         ];
 
         for (int y = 0; y < height; y++)
@@ -1851,8 +1850,8 @@ internal sealed class HyperCraftGame : Game
                     underside = MathF.Max(underside, (dy - .15f) * MathF.Max(0f, puffDensity));
             }
 
-            float alpha = SmoothStep(-.03f, .30f, density) * .23f;
-            float topLight = 1f - SmoothStep(-.1f, .9f, underside) * .10f;
+            float alpha = SmoothStep(-.03f, .30f, density) * .19f;
+            float topLight = 1f - SmoothStep(-.1f, .9f, underside) * .28f;
             float edge = SmoothStep(0f, .055f, x / (float)width)
                        * (1f - SmoothStep(.945f, 1f, x / (float)width));
             alpha *= edge;
@@ -1864,9 +1863,9 @@ internal sealed class HyperCraftGame : Game
             }
 
             pixels[y * width + x] = new Color(
-                (byte)(245f * topLight),
+                (byte)(248f * topLight),
                 (byte)(249f * topLight),
-                (byte)(253f * topLight),
+                (byte)(255f * topLight),
                 (byte)(alpha * 255f));
         }
 
