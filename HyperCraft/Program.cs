@@ -318,7 +318,7 @@ internal sealed class HyperCraftGame : GameWindow
         Vector3 target=camera+Forward();
         Matrix4 view=Matrix4.LookAt(camera,target,Vector3.UnitY);
         Matrix4 model=Matrix4.Identity;
-        Matrix4 mvp=model*view*projection;
+        Matrix4 mvp=projection*view*model;
         GL.UseProgram(shader);
         GL.UniformMatrix4(GL.GetUniformLocation(shader,"uMVP"),false,ref mvp);
         GL.UniformMatrix4(GL.GetUniformLocation(shader,"uModel"),false,ref model);
