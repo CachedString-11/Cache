@@ -69,11 +69,13 @@ PSInput VSMain(VSInput input)
         float waveA = position.x * 0.19 + Time * 1.15;
         float waveB = position.z * 0.16 - Time * 0.82;
         float crossWave = (position.x + position.z) * 0.105 + Time * 0.72;
-        position.y += sin(waveA) * 0.16 + cos(waveB) * 0.12 + sin(crossWave) * 0.045;
+        float microWave = position.x * 0.83 + position.z * 0.61 + Time * 1.62;
+        position.y += sin(waveA) * 0.16 + cos(waveB) * 0.12
+                    + sin(crossWave) * 0.045 + sin(microWave) * 0.025;
         normal = normalize(float3(
-            -cos(waveA) * 0.031 - cos(crossWave) * 0.005,
+            -cos(waveA) * 0.031 - cos(crossWave) * 0.005 - cos(microWave) * 0.021,
             1.0,
-            sin(waveB) * 0.022 - cos(crossWave) * 0.005));
+            sin(waveB) * 0.022 - cos(crossWave) * 0.005 - cos(microWave) * 0.016));
     }
 
     float4 worldPosition = mul(float4(position, 1.0), World);
@@ -155,14 +157,25 @@ float4 PSMain(PSInput input) : COLOR0
                       * specularStrength * nDotL * shadow;
     lit += sunSpecular * SunColor * SunIntensity;
 
+    // Leaves catch a soft warm rim instead of collapsing into dark green blocks.
+    if (materialTile == 6.0 || materialTile == 12.0)
+    {
+        float leafNoise = Hash31(floor(input.WorldPosition * 3.7));
+        float leafBacklight = pow(saturate(dot(-normal, lightDirection)), 1.6);
+        float leafTransmission = (0.035 + leafNoise * 0.035)
+                               * (0.35 + SunIntensity * 0.65);
+        lit += albedo * SunColor * (leafTransmission + leafBacklight * 0.12) * shadow;
+        lit *= lerp(0.975, 1.035, leafNoise);
+    }
+
     // Warm emissive response for lantern glass in atlas tile 18.
     if (input.TexCoord.x > (18.0 / 21.0) && input.TexCoord.x < (19.0 / 21.0))
         lit += float3(1.45, 0.86, 0.28) * albedo;
 
     float distanceToCamera = distance(CameraPosition, input.WorldPosition);
-    float fog = smoothstep(118.0, 270.0, distanceToCamera);
+    float fog = smoothstep(98.0, 238.0, distanceToCamera);
     float3 fogColorLinear = pow(max(FogColor, 0.001), 2.2);
-    float altitudeHaze = saturate((input.WorldPosition.y - 30.0) / 70.0) * 0.10;
+    float altitudeHaze = saturate((input.WorldPosition.y - 26.0) / 68.0) * 0.13;
     lit = lerp(lit, fogColorLinear, altitudeHaze);
 
     float alpha = 1.0;
@@ -175,8 +188,11 @@ float4 PSMain(PSInput input) : COLOR0
         float longWave = sin(input.WorldPosition.x * 0.24 + input.WorldPosition.z * 0.72 + Time * 1.45
                               + sin(input.WorldPosition.x * 0.08 - Time * 0.55) * 0.42);
         float crossWave = cos(input.WorldPosition.z * 0.18 - input.WorldPosition.x * 0.62 - Time * 1.05);
-        float ripple = longWave * 0.78 + crossWave * 0.22;
-        float shimmer = smoothstep(0.82, 0.985, ripple) * 0.11;
+        float microRipple = sin(input.WorldPosition.x * 1.37 + input.WorldPosition.z * 0.83 + Time * 1.72)
+                          * cos(input.WorldPosition.z * 1.15 - input.WorldPosition.x * 0.42 - Time * 1.08);
+        float ripple = longWave * 0.62 + crossWave * 0.18 + microRipple * 0.20;
+        float shimmer = smoothstep(0.68, 0.97, ripple) * 0.13
+                      + smoothstep(0.86, 0.99, microRipple) * 0.035;
 
         float3 deepWater = lerp(float3(0.004, 0.014, 0.045), float3(0.008, 0.062, 0.12), saturate(SunIntensity));
         float3 shallowWater = lerp(float3(0.014, 0.055, 0.12), float3(0.018, 0.22, 0.33), saturate(SunIntensity));
@@ -191,12 +207,23 @@ float4 PSMain(PSInput input) : COLOR0
                                   smoothstep(0.22, 0.94, reflectionHeight));
 
         float reflectionMask = saturate(fresnel * 2.0 + 0.18);
-        float reflectionDistortion = ripple * 0.025;
+        float reflectionDistortion = ripple * 0.017 + microRipple * 0.006;
         reflectedSky += reflectionDistortion.xxx;
         lit = lerp(waterBody, reflectedSky, reflectionMask * 0.66);
 
         float deepFade = saturate((input.WorldPosition.y - 6.0) / 7.0);
         lit = lerp(lit * 0.72, lit, deepFade);
+
+        // Vertex red encodes distance to the bank. Foam stays narrow and broken.
+        float shoreDistance = saturate(input.Color.r);
+        float foamThreshold = smoothstep(0.78, 0.99, shoreDistance);
+        float foamPattern = 0.55 + 0.45 * sin(
+            input.WorldPosition.x * 2.8 + input.WorldPosition.z * 1.9 + Time * 1.35);
+        float shoreFoam = foamThreshold * saturate(foamPattern);
+        float3 foamColor = lerp(float3(0.43, 0.62, 0.72),
+                                float3(0.96, 0.78, 0.64), saturate(SunIntensity));
+        lit = lerp(lit, foamColor, shoreFoam * 0.18);
+
         float3 waterHighlight = lerp(float3(0.28, 0.39, 0.72), SunColor, saturate(SunIntensity));
         lit += (specular * 0.95 + shimmer) * waterHighlight;
         alpha = 0.96;
