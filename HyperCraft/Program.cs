@@ -34,9 +34,9 @@ internal sealed class HyperCraftGame : Game
 {
     public static bool SmokeTest { get; set; }
 
-    private const int WorldSize = 112;
-    private const int WorldHeight = 48;
-    private const int WaterLevel = 12;
+    private const int WorldSize = 160;
+    private const int WorldHeight = 56;
+    private const int WaterLevel = 14;
     private readonly GraphicsDeviceManager graphics;
     private readonly byte[,,] blocks = new byte[WorldSize, WorldHeight, WorldSize];
     private readonly int[,] heights = new int[WorldSize, WorldSize];
@@ -51,9 +51,9 @@ internal sealed class HyperCraftGame : Game
     private int terrainPrimitiveCount;
     private int waterPrimitiveCount;
 
-    private Vector3 camera = new(WorldSize * .5f, 31f, WorldSize - 8f);
+    private Vector3 camera = new(WorldSize * .5f, 38f, WorldSize - 13f);
     private float yaw = -90f;
-    private float pitch = -17f;
+    private float pitch = -24f;
     private float elapsed;
     private int selectedBlock = 1;
     private bool mouseCaptured = true;
@@ -125,29 +125,31 @@ internal sealed class HyperCraftGame : Game
 
     private void BuildWorld()
     {
-        const int lakeX = 70;
-        const int lakeZ = 43;
-        const float lakeRadius = 14f;
+        const int lakeX = 105;
+        const int lakeZ = 67;
+        const float lakeRadius = 18f;
 
         for (int x = 0; x < WorldSize; x++)
         for (int z = 0; z < WorldSize; z++)
         {
-            float broad = FractalNoise(x / 54f, z / 54f, 4);
-            float detail = FractalNoise(x / 17f + 31f, z / 17f - 13f, 3);
-            float fine = ValueNoise(x / 6.5f, z / 6.5f);
-            int h = (int)MathF.Round(12f + broad * 8.5f + detail * 4.2f + (fine - .5f) * 2.4f);
+            float broad = FractalNoise(x / 68f, z / 68f, 4);
+            float detail = FractalNoise(x / 23f + 31f, z / 23f - 13f, 3);
+            float fine = ValueNoise(x / 8.5f, z / 8.5f);
+            float ridgeNoise = FractalNoise(x / 42f + 23f, z / 42f - 17f, 3);
+            float ridge = 1f - MathF.Abs(ridgeNoise);
+            int h = (int)MathF.Round(15f + broad * 10f + detail * 5.2f + (fine - .5f) * 2.4f + Math.Max(0f, ridge - .55f) * 8f);
 
             float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
             if (lakeDistance < lakeRadius)
             {
-                float bowl = 7.2f + lakeDistance * .12f;
+                float bowl = 8.5f + lakeDistance * .12f;
                 h = Math.Min(h, (int)bowl);
             }
 
-            h = Math.Clamp(h, 5, 29);
+            h = Math.Clamp(h, 6, 37);
             heights[x, z] = h;
 
-            bool beach = lakeDistance >= lakeRadius - 1.6f && lakeDistance <= lakeRadius + 2.0f;
+            bool beach = lakeDistance >= lakeRadius - 2.0f && lakeDistance <= lakeRadius + 2.5f;
             for (int y = 0; y <= h; y++)
             {
                 if (y == h)
@@ -163,12 +165,13 @@ internal sealed class HyperCraftGame : Game
         }
 
         // Thick, irregular voxel canopies replace the floating cube-like trees.
-        for (int x = 7; x < WorldSize - 7; x += 9)
-        for (int z = 7; z < WorldSize - 7; z += 9)
+        for (int x = 8; x < WorldSize - 8; x += 13)
+        for (int z = 8; z < WorldSize - 8; z += 13)
         {
             float roll = Hash01(x * 11 + 3, z * 7 + 19);
             float lakeDistance = Vector2.Distance(new Vector2(x, z), new Vector2(lakeX, lakeZ));
-            if (roll < .42f || lakeDistance < lakeRadius + 3f || heights[x, z] < 10)
+            bool spawnClearing = x >= 60 && x <= 100 && z >= 92 && z <= WorldSize - 4;
+            if (roll < .70f || lakeDistance < lakeRadius + 4f || heights[x, z] < 11 || spawnClearing)
                 continue;
 
             AddTree(x, heights[x, z] + 1, z, 5 + (int)(Hash01(x, z) * 3));
@@ -308,11 +311,11 @@ internal sealed class HyperCraftGame : Game
         {
             1 when normal.Y > .5f => new Color(82, 151, 55),
             1 => new Color(119, 88, 54),
-            2 => new Color(132, 91, 58),
+            2 => new Color(125, 87, 58),
             3 => new Color(112, 119, 126),
             5 => new Color(210, 184, 121),
             6 => new Color(119, 76, 42),
-            7 => new Color(49, 119, 53),
+            7 => new Color(43, 103, 50),
             8 => new Color(126, 129, 128),
             _ => Color.White
         };
@@ -397,9 +400,9 @@ internal sealed class HyperCraftGame : Game
 
         if (!SmokeTest && Pressed(keyboard, previousKeyboard, Keys.R))
         {
-            camera = new Vector3(WorldSize * .5f, 31f, WorldSize - 8f);
+            camera = new Vector3(WorldSize * .5f, 38f, WorldSize - 13f);
             yaw = -90f;
-            pitch = -17f;
+            pitch = -24f;
         }
 
         if (!SmokeTest && IsActive && mouseCaptured)
@@ -677,7 +680,8 @@ internal sealed class HyperCraftGame : Game
                     colors.Add((c.R << 16) | (c.G << 8) | c.B);
             }
 
-            WriteSmokeLog("renderer: MonoGame DesktopGL / Mesa");
+            WriteSmokeLog("renderer: MonoGame WindowsDX / Direct3D 11");
+            WriteSmokeLog("adapter: " + GraphicsDevice.Adapter.Description);
             WriteSmokeLog("shader: HLSL .fx compiled by MGFXC OpenGL profile");
             WriteSmokeLog("graphics_profile: " + GraphicsDevice.GraphicsProfile);
             WriteSmokeLog("terrain_primitives: " + terrainPrimitiveCount);
