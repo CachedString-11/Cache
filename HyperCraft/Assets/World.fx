@@ -77,6 +77,20 @@ PSInput VSMain(VSInput input)
             1.0,
             sin(waveB) * 0.022 - cos(crossWave) * 0.005 - cos(microWave) * 0.016));
     }
+    else
+    {
+        // Grass, flowers and reeds lean together in a quiet, layered breeze.
+        float plantTile = floor(input.TexCoord.x * 21.0);
+        if (plantTile == 10.0 || plantTile == 11.0 || plantTile == 20.0)
+        {
+            float tipWeight = saturate((0.965 - input.TexCoord.y) / 0.93);
+            float breezePhase = Time * 1.08 + position.x * 0.61 + position.z * 0.77;
+            float crossBreeze = Time * 0.72 + position.x * 0.19 - position.z * 0.43;
+            float sway = sin(breezePhase) * 0.035 + sin(crossBreeze) * 0.018;
+            position.x += sway * tipWeight;
+            position.z += cos(breezePhase * 0.78) * 0.022 * tipWeight;
+        }
+    }
 
     float4 worldPosition = mul(float4(position, 1.0), World);
     output.Position = mul(float4(position, 1.0), WorldViewProjection);
