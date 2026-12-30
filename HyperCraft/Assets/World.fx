@@ -178,16 +178,23 @@ float4 PSMain(PSInput input) : COLOR0
         lit *= lerp(0.975, 1.035, leafNoise);
     }
 
-    // A few flower patches shift naturally between warm gold, ivory and soft lilac.
-    if (materialTile == 11.0 && albedo.r > albedo.b * 1.6 && albedo.g > albedo.b * 1.4)
+    // Petals use a neutral atlas colour; a world-stable palette gives each plant
+    // warm amber, blush, lilac or ivory while leaving the brown centre untouched.
+    if (materialTile == 11.0)
     {
-        float flowerPalette = Hash31(float3(floor(input.WorldPosition.x), 0.0, floor(input.WorldPosition.z)) * 0.43);
-        float3 flowerTint = flowerPalette < 0.22
-            ? float3(0.92, 0.88, 1.18)
-            : flowerPalette < 0.46
-                ? float3(1.13, 1.04, 0.82)
-                : float3(1.04, 0.98, 0.88);
-        lit *= flowerTint;
+        float petalBrightness = max(albedo.r, max(albedo.g, albedo.b));
+        float petalMask = smoothstep(0.34, 0.66, petalBrightness);
+        float flowerPalette = Hash31(float3(floor(input.WorldPosition.x),
+                                             0.0,
+                                             floor(input.WorldPosition.z)) * 0.43);
+        float3 flowerTint = flowerPalette < 0.24
+            ? float3(1.22, 0.70, 0.42)
+            : flowerPalette < 0.48
+                ? float3(1.10, 0.78, 0.82)
+                : flowerPalette < 0.72
+                    ? float3(0.78, 0.76, 1.28)
+                    : float3(1.06, 1.04, 0.92);
+        lit *= lerp(1.0.xxx, flowerTint, petalMask);
     }
 
     // Warm emissive response for lantern glass in atlas tile 18.
