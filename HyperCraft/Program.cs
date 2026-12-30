@@ -989,6 +989,11 @@ internal sealed class HyperCraftGame : Game
                 AddPlantCross(chunkVertices, x, y + 1, z, 11);
             else if (groundType == 1 && roll > .52f)
                 AddPlantCross(chunkVertices, x, y + 1, z, 10);
+
+            // Tiny flattened stones collect in sparse patches, especially beside water.
+            float pebbleRoll = Hash01(x * 37 + 97, z * 41 + 13);
+            if (groundType is 1 or 5 && pebbleRoll > (waterEdge ? .86f : .994f))
+                AddPebblePatch(chunkVertices, x, y + 1, z);
         }
 
         VertexBuffer? chunkBuffer = null;
@@ -1093,28 +1098,52 @@ internal sealed class HyperCraftGame : Game
 
     private void AddPlantCross(List<TerrainVertex> output, int x, int y, int z, int tile)
     {
-        float width = tile == 11 ? .46f : tile == 20 ? .34f : .52f;
-        float height = tile == 11 ? .92f : tile == 20 ? 1.12f : .78f;
+        float randomA = Hash01(x * 29 + 17, z * 31 + 5);
+        float randomB = Hash01(x * 13 + 43, z * 19 + 71);
+        float baseWidth = tile == 11 ? .48f : tile == 20 ? .32f : .52f;
+        float baseHeight = tile == 11 ? .94f : tile == 20 ? 1.12f : .78f;
+        float width = baseWidth * (.82f + randomA * .34f);
+        float height = baseHeight * (.84f + randomB * .30f);
+        float angle = randomA * MathHelper.TwoPi;
+        float leanAngle = randomB * MathHelper.TwoPi;
+        float lean = tile == 11 ? .055f : .12f;
+        Vector2 axisA = new(MathF.Cos(angle), MathF.Sin(angle));
+        Vector2 axisB = new(-axisA.Y, axisA.X);
+        Vector3 topLean = new(
+            MathF.Cos(leanAngle) * lean,
+            0f,
+            MathF.Sin(leanAngle) * lean);
         float cx = x + .5f;
         float cz = z + .5f;
+        Color tint = tile switch
+        {
+            10 => new Color(226, 246 + (int)(randomB * 9f), 218),
+            20 => new Color(228, 244, 220),
+            _ => Color.White
+        };
 
-        AddPlantQuad(output,
-            new Vector3(cx - width * .5f, y, cz),
-            new Vector3(cx - width * .5f, y + height, cz),
-            new Vector3(cx + width * .5f, y + height, cz),
-            new Vector3(cx + width * .5f, y, cz),
-            Vector3.UnitZ, tile);
+        AddPlantBladePlane(output, cx, cz, y, width, height, axisA, topLean, tile, tint);
+        AddPlantBladePlane(output, cx, cz, y, width, height, axisB, topLean, tile, tint);
+    }
 
-        AddPlantQuad(output,
-            new Vector3(cx, y, cz - width * .5f),
-            new Vector3(cx, y + height, cz - width * .5f),
-            new Vector3(cx, y + height, cz + width * .5f),
-            new Vector3(cx, y, cz + width * .5f),
-            Vector3.UnitX, tile);
+    private void AddPlantBladePlane(
+        List<TerrainVertex> output, float cx, float cz, int y, float width, float height,
+        Vector2 axis, Vector3 topLean, int tile, Color tint)
+    {
+        Vector3 side = new Vector3(axis.X, 0f, axis.Y) * (width * .5f);
+        Vector3 center = new(cx, y, cz);
+        Vector3 bottomA = center - side;
+        Vector3 bottomB = center + side;
+        Vector3 topA = bottomA + Vector3.UnitY * height + topLean;
+        Vector3 topB = bottomB + Vector3.UnitY * height + topLean;
+        Vector3 normal = Vector3.Normalize(new Vector3(axis.Y, 0f, -axis.X));
+
+        AddPlantQuad(output, bottomA, topA, topB, bottomB, normal, tile, tint);
     }
 
     private static void AddPlantQuad(
-        List<TerrainVertex> output, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal, int tile)
+        List<TerrainVertex> output, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+        Vector3 normal, int tile, Color tint)
     {
         Vector2[] uv =
         [
@@ -1128,7 +1157,45 @@ internal sealed class HyperCraftGame : Game
         for (int i = 0; i < TriangleOrder.Length; i++)
         {
             int index = TriangleOrder[i];
-            output.Add(new TerrainVertex(positions[index], Color.White, normal, uv[index]));
+            output.Add(new TerrainVertex(positions[index], tint, normal, uv[index]));
+        }
+    }
+
+    private void AddPebblePatch(List<TerrainVertex> output, int x, int y, int z)
+    {
+        int count = 1 + (int)(Hash01(x * 17 + 31, z * 23 + 11) * 3f);
+        for (int i = 0; i < count; i++)
+        {
+            float seedA = Hash01(x * 41 + i * 17, z * 29 + 7);
+            float seedB = Hash01(x * 13 + i * 31, z * 47 + 19);
+            float cx = x + .18f + seedA * .64f;
+            float cz = z + .18f + seedB * .64f;
+            float length = .055f + seedA * .075f;
+            float width = .035f + seedB * .050f;
+            float angle = seedA * MathHelper.TwoPi;
+            Vector2 axis = new(MathF.Cos(angle), MathF.Sin(angle));
+            Vector2 side = new(-axis.Y, axis.X);
+            Vector3 center = new(cx, y + .018f, cz);
+            Vector3 major = new(axis.X, 0f, axis.Y) * length;
+            Vector3 minor = new(side.X, 0f, side.Y) * width;
+            Vector3[] positions =
+            [
+                center - major, center - minor, center + major, center + minor
+            ];
+            Vector2[] uv =
+            [
+                new((8.5f) / AtlasColumns, .035f),
+                new((8.965f) / AtlasColumns, .5f),
+                new((8.5f) / AtlasColumns, .965f),
+                new((8.035f) / AtlasColumns, .5f)
+            ];
+            int shade = 194 + (int)(seedB * 50f);
+            Color stoneTint = new(shade, shade, Math.Min(255, shade + 3));
+            for (int vertex = 0; vertex < TriangleOrder.Length; vertex++)
+            {
+                int index = TriangleOrder[vertex];
+                output.Add(new TerrainVertex(positions[index], stoneTint, Vector3.UnitY, uv[index]));
+            }
         }
     }
 
