@@ -234,7 +234,7 @@ internal sealed class HyperCraftGame : Game
                 bool petal = y <= 7 && Math.Abs(x - 7) + Math.Abs(y - 5) <= 3;
                 bool center = x == 7 && y == 5;
                 if (stem) color = new Color(55, 125, 47, 255);
-                if (petal) color = new Color(238, 190 + (int)(n * 35), 66, 255);
+                if (petal) color = TextureNoise(new Color(238, 232, 218), n, 18);
                 if (center) color = new Color(115, 75, 35, 255);
             }
 
@@ -1915,11 +1915,7 @@ internal sealed class HyperCraftGame : Game
             else
                 DrawMoonDisk(orbX, orbY);
 
-            if (scene.Name == "night")
-            {
-                // Craters are baked into DrawMoonDisk; the overlay keeps the moon clean.
-                DrawSunHalo(orbX + 4, orbY - 3, 1, new Color(129, 148, 190, 26));
-            }
+            // Moon surface detail is baked into DrawMoonDisk.
         }
         spriteBatch.End();
     }
@@ -1980,13 +1976,12 @@ internal sealed class HyperCraftGame : Game
         // Rounded, overlapping cumulus puffs. Each tuple is centre X/Y and radius X/Y.
         (float X, float Y, float RX, float RY)[] puffs =
         [
-            (48, 174, 38, 29), (94, 147, 45, 40), (145, 178, 42, 29),
-            (235, 198, 32, 24), (282, 166, 42, 36), (335, 190, 35, 26),
-            (382, 226, 29, 17), (421, 207, 34, 24), (466, 229, 27, 17),
-            (507, 198, 31, 21), (556, 225, 34, 18), (589, 187, 24, 17),
-            (704, 224, 27, 18), (749, 207, 32, 22), (789, 229, 26, 17),
-            (828, 190, 34, 25), (870, 157, 43, 37), (924, 140, 49, 42),
-            (976, 178, 38, 29)
+            // Broken cloud banks leave deliberate gaps so the sky does not read as one stripe.
+            (36, 145, 58, 36), (93, 122, 55, 46), (152, 157, 42, 25),
+            (231, 105, 48, 27), (296, 137, 54, 33), (365, 190, 38, 18),
+            (435, 142, 46, 27), (486, 188, 36, 19), (555, 119, 49, 24),
+            (610, 165, 35, 16), (760, 181, 32, 17), (822, 142, 45, 28),
+            (888, 105, 52, 43), (950, 137, 48, 30), (1006, 178, 40, 23)
         ];
 
         for (int y = 0; y < height; y++)
