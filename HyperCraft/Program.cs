@@ -1176,8 +1176,8 @@ internal sealed class HyperCraftGame : Game
             Vector2 axis = new(MathF.Cos(angle), MathF.Sin(angle));
             Vector2 side = new(-axis.Y, axis.X);
             Vector3 center = new(cx, y + .018f, cz);
-            Vector3 major = new(axis.X, 0f, axis.Y) * length;
-            Vector3 minor = new(side.X, 0f, side.Y) * width;
+            Vector3 major = new Vector3(axis.X, 0f, axis.Y) * length;
+            Vector3 minor = new Vector3(side.X, 0f, side.Y) * width;
             Vector3[] positions =
             [
                 center - major, center - minor, center + major, center + minor
